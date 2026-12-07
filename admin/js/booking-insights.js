@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  // Beheerscherm voor boekingsinzichten.
   const core=window.AdminCore,esc=core.escapeHtml,$=id=>document.getElementById(id);
   const names={repeat:'Herhaalde poging · bestaande boeking',checked:'Bestaande betaalpoging gecontroleerd',linked:'Doorverwezen naar dezelfde betaalpagina',pending:'Betaalstatus wordt gecontroleerd',started:'Gestart · uitkomst onbekend',redirect:'Doorsturen gestart',unpaid:'Betaalpagina klaar · niet betaald',failed:'Technische fout gemeld',cancelled:'Bezoeker ging terug',changed:'Aanbod opnieuw controleren',paid:'Betaald · hotel nog niet bevestigd',booked:'Hotel bevestigd',refunded:'Terugbetaald'};
   const causes={CHECKOUT_NETWORK:'Verbinding of antwoord bleef uit',CHECKOUT_RESPONSE:'Antwoord kon niet worden verwerkt',CHECKOUT_HTTP:'Checkoutaanvraag afgewezen',CHECKOUT_LINK:'Betaallink kon niet worden bevestigd',CHECKOUT_PRICE:'Prijscontrole niet geslaagd',CHECKOUT_UNKNOWN:'Oorzaak nog niet vastgesteld'};
