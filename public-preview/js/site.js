@@ -24,12 +24,17 @@
   let dealsLoading = false;
   let dealsTimer;
   let dealsSnapshot = null;
+  const catalogKey = "seasondeals:public-cards:v1:" + CONFIG.dealsEndpoint;
+  const catalogLifetime = 15 * 60 * 1000;
+  let previewUntil = 0;
+  let lastSavedAt = 0;
 
   initTechnicalSeo();
   bindNavigation();
   bindPreviewControls();
   if (grid) {
     bindDealControls();
+    restoreCatalog();
     loadDeals();
     document.addEventListener('visibilitychange',()=>{
       if (!document.hidden) loadDeals();
@@ -285,6 +290,33 @@
     }));
   }
 
+  function restoreCatalog() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(catalogKey));
+      const now = Date.now();
+      if (!cached || !Number.isFinite(cached.at) || cached.at > now ||
+          now - cached.at >= catalogLifetime || !Array.isArray(cached.items)) return;
+      const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Amsterdam"}).format(now);
+      deals = cached.items.filter(deal => isPublicDeal(deal) &&
+        (!deal.travel_period_end || String(deal.travel_period_end).slice(0,10) >= today) &&
+        (!deal.display_stay?.checkin || deal.display_stay.checkin >= today));
+      if (!deals.length) return;
+      previewUntil = cached.at + catalogLifetime;
+      renderDeals();
+    } catch {
+      previewUntil = 0;
+      deals = [];
+    }
+  }
+
+  function saveCatalog() {
+    try {
+      const at = Date.now();
+      localStorage.setItem(catalogKey, JSON.stringify({at, items:deals}));
+      lastSavedAt = at;
+    } catch { /* The live listing also works when storage is unavailable. */ }
+  }
+
   async function loadDeals() {
     if (dealsLoading) return;
     clearTimeout(dealsTimer);
@@ -297,6 +329,8 @@
       deals = resolveDeals(data).filter(isPublicDeal);
       // Timestamps alone must not rebuild cards or steal keyboard focus.
       const snapshot = JSON.stringify(deals, (key,value) => /^(availability_checked_at|availability_valid_until|updated_at|last_synced_at)$/.test(key) ? undefined : value);
+      previewUntil = 0;
+      if (snapshot !== dealsSnapshot || Date.now() - lastSavedAt > 60000) saveCatalog();
       if (snapshot !== dealsSnapshot) {
         updateDealStructuredData(deals);
         renderDeals();
@@ -304,7 +338,11 @@
       }
     } catch (error) {
       console.error("SeasonDeals public deals failed:", error);
-      if (dealsSnapshot === null) {
+      if (previewUntil && Date.now() < previewUntil) {
+        setMessage("Je ziet het laatst geladen aanbod. We controleren de actuele deals opnieuw.", "info");
+      } else if (dealsSnapshot === null) {
+        previewUntil = 0;
+        deals = [];
         grid.innerHTML = "";
         pagination.hidden = true;
         setMessage("De deals konden niet worden geladen. We proberen het automatisch opnieuw.", "error");
@@ -356,7 +394,7 @@
     const start = (currentPage - 1) * DEALS_PER_PAGE;
     filtered.slice(start, start + DEALS_PER_PAGE).forEach((deal) => {
       const card=createDealCard(deal);grid.appendChild(card);
-      if(deal.source==='provider_sync' && deal.stay_policy?.enabled===true && deal.stay_policy.mode!=='fixed-options') fillCardQuote(card,deal);
+      if(!previewUntil && deal.source==='provider_sync' && deal.stay_policy?.enabled===true && deal.stay_policy.mode!=='fixed-options') fillCardQuote(card,deal);
     });
   }
 
@@ -428,6 +466,14 @@
         <ul>${features.length ? features.map((feature) => `<li>✓ ${escapeHtml(feature)}</li>`).join("") : `<li>Bekijk de deal voor alle details</li>`}</ul>
         <div class="price-row"><span>${!checking && !flexible && originalPrice > price ? `<del>${escapeHtml(formatCurrency(originalPrice))}</del>` : ""}<strong>${fixedDates?(price?`Vanaf ${escapeHtml(formatCurrency(price))}`:"Bekijk prijzen"):flexible ? "Prijs ophalen…" : `Prijs ${escapeHtml(formatCurrency(price))}`}</strong><small>${fixedDates&&deal.display_stay?escapeHtml(new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkin))+" – "+new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkout))+" · 2 personen"):flexible ? "Controleer prijs en beschikbaarheid" : remaining === null ? "Bekijk de actuele beschikbaarheid" : `Actuele voorraad: ${formatNumber(remaining)}`}</small></span><div class="deal-card-cta">Bekijk deal →</div></div>
       </div>`;
+    if (previewUntil) {
+      card.querySelector(".stock-badge")?.remove();
+      card.querySelector(".discount")?.remove();
+      card.querySelector(".price-row del")?.remove();
+      card.querySelector(".price-row strong").textContent = price && !flexible
+        ? "Laatst gezien: " + formatCurrency(price) : "Bekijk prijzen";
+      card.querySelector(".price-row small").textContent = "Prijs en beschikbaarheid worden gecontroleerd";
+    }
     return card;
   }
 
@@ -570,4 +616,3 @@
     showToast.timer = setTimeout(() => toast.classList.remove("is-visible"), 3500);
   }
 })();
-
