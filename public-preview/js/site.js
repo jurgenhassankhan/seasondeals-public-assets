@@ -24,6 +24,9 @@
   let dealsLoading = false;
   let dealsTimer;
   let dealsSnapshot = null;
+  // SD-HOME-20261214: refresh the catalogue, never poll supplier prices on fixed-date cards.
+  const catalogRefreshInterval = 2 * 60 * 1000;
+  let lastCatalogFetch = 0;
   const catalogKey = "seasondeals:public-cards:v1:" + CONFIG.dealsEndpoint;
   const catalogLifetime = 15 * 60 * 1000;
   let previewUntil = 0;
@@ -37,7 +40,7 @@
     restoreCatalog();
     loadDeals();
     document.addEventListener('visibilitychange',()=>{
-      if (!document.hidden) loadDeals();
+      if (!document.hidden && Date.now() - lastCatalogFetch >= catalogRefreshInterval) loadDeals();
     });
   }
 
@@ -322,8 +325,9 @@
     clearTimeout(dealsTimer);
     if (document.hidden) return;
     dealsLoading = true;
+    lastCatalogFetch = Date.now();
     try {
-      const response = await fetch(CONFIG.dealsEndpoint, { method: "GET", mode: "cors", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15000), headers: { Accept: "application/json" } });
+      const response = await fetch(CONFIG.dealsEndpoint, { method: "GET", mode: "cors", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(30000), headers: { Accept: "application/json" } });
       if (!response.ok) throw new Error(`Xano gaf status ${response.status}.`);
       const data = await response.json();
       deals = resolveDeals(data).filter(isPublicDeal);
@@ -354,7 +358,7 @@
       }
     } finally {
       dealsLoading = false;
-      dealsTimer = setTimeout(loadDeals, 15000);
+      dealsTimer = setTimeout(loadDeals, catalogRefreshInterval);
     }
   }
 
@@ -470,9 +474,11 @@
       card.querySelector(".stock-badge")?.remove();
       card.querySelector(".discount")?.remove();
       card.querySelector(".price-row del")?.remove();
+      // A catalogue card is an advertised starting price, not a live reservation.
+      // Keep its normal presentation while the listing refreshes in the background.
       card.querySelector(".price-row strong").textContent = price && !flexible
-        ? "Laatst gezien: " + formatCurrency(price) : "Bekijk prijzen";
-      card.querySelector(".price-row small").textContent = "Prijs en beschikbaarheid worden gecontroleerd";
+        ? (fixedDates ? "Vanaf " : "Prijs ") + formatCurrency(price) : "Bekijk prijzen";
+      if (!fixedDates) card.querySelector(".price-row small").textContent = "Bekijk prijs en voorwaarden bij de deal";
     }
     return card;
   }
