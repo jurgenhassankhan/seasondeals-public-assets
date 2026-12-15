@@ -274,7 +274,6 @@ function dealAmenityDetail(label, detail) {
     showBookingMessage("Je wordt doorgestuurd naar de beveiligde betaalpagina…", "info");
     let failureCode = "CHECKOUT_NETWORK", failureStatus = 0;
     let journey=createBookingJourney(), journeyRequest=null;
-    recordBookingJourney(journey,'started',null);
     const compareStayTerms = mottoDecember || stayCapability?.mode === 'fixed-options';
     let acceptedStay=selectedOffer;
     let acceptedCheckoutPrice=Number(deal.deal_price||deal.price);
@@ -380,6 +379,7 @@ function dealAmenityDetail(label, detail) {
       recordBookingJourney(journey,'redirect',request);
       window.location.href = checkoutUrl;
     } catch (error) {
+      if (!journeyRequest) recordBookingJourney(journey,'started',null);
       if (error.quoteUnconfirmed) { failureCode = "CHECKOUT_QUOTE_UNCONFIRMED"; failureStatus = 400; }
       if (error.quoteUnconfirmed && stayCapability?.mode === 'fixed-options') {
         await reviewHotelNotes('Dit aanbod kon niet worden bevestigd. Er is niets betaald. We controleren je gekozen verblijf opnieuw. Je kunt daarna ook een ander weekend kiezen.', null, null, true);
@@ -699,6 +699,34 @@ function dealAmenityDetail(label, detail) {
       }).join('');}
       if(options.length&&!fixedOptions)quickTimer=setTimeout(()=>{if(ui.isConnected)renderQuickStays();},Math.max(100,Math.min(...options.map(r=>(r.price_checked_at||r.checked_at)+600000-Date.now()))+25));
     }
+    // SD-SPEED-20261215. Warm one read-only quote only after a deliberate choice.
+    // Never submit an order or start a payment here. The checkout still revalidates.
+    let warmTimer, warmQuote;
+    function prepareChoice(row) {
+      clearTimeout(warmTimer);
+      const signature = key(row.checkin);
+      if (warmQuote?.signature === signature && Date.now()-warmQuote.at < 15000) return;
+      warmQuote = null;
+      warmTimer = setTimeout(() => {
+        if (document.hidden || !ui.isConnected || checkoutBusy || check.disabled ||
+            selected !== row.checkin || key(selected) !== signature || departure.value !== row.checkout) return;
+        warmQuote = {signature, at:Date.now(), pending:request(selected,false).catch(()=>null)};
+      },250);
+    }
+    async function selectedQuote(day, generationAtClick) {
+      clearTimeout(warmTimer);
+      const candidate = warmQuote;
+      warmQuote = null;
+      if (candidate?.signature === key(day) && Date.now()-candidate.at < 15000) {
+        const answer = await candidate.pending;
+        if (generationAtClick!==quoteGeneration || !ui.isConnected) return null;
+        if (answer && answer.status==='available' && answer.can_book===true &&
+            !answer.cached && !answer.indicative && answer.checked_at>=Date.now()-15000 &&
+            answer.valid_until>Date.now()+3000 &&
+            validStayResult(answer,Number(deal.id),day,departure.value,policy.guests)) return answer;
+      }
+      return request(day,false);
+    }
     quickList.addEventListener('click',e=>{
       const button=e.target.closest('[data-quick-arrival]');if(!button||button.disabled||checkoutBusy)return;
       const r=quickOptions().find(r=>r.checkin===button.dataset.quickArrival&&r.checkout===button.dataset.quickDeparture);
@@ -716,6 +744,7 @@ function dealAmenityDetail(label, detail) {
       }
       const offer = r.options?.[0];
       if (offer && validMottoOffer(offer)) {
+        if (e.isTrusted && r.status==='available') prepareChoice(r);
         result.innerHTML = '<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(offer.cancellation)+'</p></details>';
       }
     });
@@ -814,7 +843,7 @@ function dealAmenityDetail(label, detail) {
       const displayedOption = fixedOptions ? entry(selected)?.options?.[0] : null;
       const continueToPayment = fixedOptions && validMottoOffer(displayedOption) && check.textContent === 'Verder naar betalen →';
       stopRetry();pendingDays.clear();generation++;loading=false;clearTimeout(debounce);clearQuote();const id=quoteGeneration,d=selected;check.disabled=true;result.textContent='Prijs ophalen… Even geduld a.u.b.';
-      try{const r=await request(d,false);if(id!==quoteGeneration||!ui.isConnected)return;
+      try{const r=await selectedQuote(d,id);if(id!==quoteGeneration||!ui.isConnected)return;
         trackFunnel(['available','unavailable'].includes(r.status)?r.status:'unknown');
         if(r.status!=='available'){
           if(fixedOptions&&r.status==='unavailable'){
@@ -1124,10 +1153,3 @@ function checkoutDisplayedTerms(deal) {
   }
   function showError(title,message,retry=false){container.innerHTML=`<section class="detail-error"><span>!</span><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${retry ? '<button id="retry-deal" class="button button-primary" type="button">Opnieuw controleren →</button>' : ''}<a class="button button-primary" href="${escapeAttribute(CONFIG.homePage)}#deals">Terug naar alle deals <span>→</span></a></section>`;if(retry)bindDealRetry();}
 })();
-
-
-
-
-
-
-
