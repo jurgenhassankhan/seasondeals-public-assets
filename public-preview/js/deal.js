@@ -725,10 +725,14 @@ function dealAmenityDetail(label, detail) {
       summary.after(notice);
       button.textContent='Akkoord en naar betalen →';
     }
+    // SD-REUSE-20261215. Keep five seconds for transfer and the final hotel check.
+    function reuseUntil(r) {
+      return Math.min(r.valid_until,r.checked_at+60000)-5000;
+    }
     function freshQuote(answer,day) {
       return answer && answer.status==='available' && answer.can_book===true &&
-        !answer.cached && !answer.indicative && answer.checked_at>=Date.now()-15000 &&
-        answer.valid_until>Date.now()+3000 &&
+        !answer.cached && !answer.indicative && answer.checked_at<=Date.now() &&
+        reuseUntil(answer)>Date.now() &&
         validStayResult(answer,Number(deal.id),day,departure.value,policy.guests);
     }
     let stopPreview=()=>{};
@@ -737,7 +741,7 @@ function dealAmenityDetail(label, detail) {
       connectCheckout();
       clearTimeout(warmTimer);
       const signature = key(row.checkin);
-      if (warmQuote?.signature === signature && (!warmQuote.done || Date.now()-warmQuote.at < 15000)) return;
+      if (warmQuote?.signature === signature && (!warmQuote.done || Date.now()<warmQuote.until)) return;
       warmQuote = null;
       warmTimer = setTimeout(() => {
         if (document.hidden || !ui.isConnected || checkoutBusy || check.disabled ||
@@ -750,12 +754,12 @@ function dealAmenityDetail(label, detail) {
             sessionStorage.setItem(tag,String(Date.now()));
           } catch (_) { return; }
         }
-        const active=warmQuote={signature, at:Date.now(), pending:request(selected,false).catch(()=>null)};
+        const active=warmQuote={signature, until:0, pending:request(selected,false).catch(()=>null)};
         active.pending.then(answer=>{
           active.done=true;
           if(active!==warmQuote || !ui.isConnected || checkoutBusy || check.disabled || check.hidden ||
              selected!==row.checkin || key(selected)!==signature || !freshQuote(answer,selected)) return;
-          active.at=answer.checked_at;
+          active.until=reuseUntil(answer);
           const before=entry(selected)?.options?.[0], after=answer.options[0];
           if (!validMottoOffer(before) || !validMottoOffer(after)) return;
           const changes=mottoDifferences(before,after);
@@ -917,7 +921,7 @@ function dealAmenityDetail(label, detail) {
         }
         chosen=r;cache.set(key(d),r);renderDays();
         if(mottoDecember || fixedOptions)selectedOffer=o;
-        if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:Math.min(r.valid_until-3000,r.checked_at+15000)};
+        if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:reuseUntil(r)};
         const local=o.local_fees.reduce((total,f)=>total+Math.round(f.amount*100),0)/100;
         const total=stayTotal(o);
         selection.querySelector('.sd-week-summary-total strong').textContent=cash(total);
