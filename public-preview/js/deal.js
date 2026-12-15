@@ -702,7 +702,14 @@ function dealAmenityDetail(label, detail) {
       }).join('');}
       if(options.length&&!fixedOptions)quickTimer=setTimeout(()=>{if(ui.isConnected)renderQuickStays();},Math.max(100,Math.min(...options.map(r=>(r.price_checked_at||r.checked_at)+600000-Date.now()))+25));
     }
-    // SD-SPEED-20261215. Warm one read-only quote only after a deliberate choice.
+    // SD-VIEW-20261215. Only prepare a read-only rate, never a prebook.
+    function connectCheckout() {
+      if (navigator.connection?.saveData || document.querySelector('link[rel="preconnect"][href="https://checkout.stripe.com"]')) return;
+      const link=document.createElement('link');
+      link.rel='preconnect';
+      link.href='https://checkout.stripe.com';
+      document.head.appendChild(link);
+    }
     // Never submit an order or start a payment here. The checkout still revalidates.
     let warmTimer, warmQuote;
     let priceVisibleAt=0;
@@ -724,7 +731,10 @@ function dealAmenityDetail(label, detail) {
         answer.valid_until>Date.now()+3000 &&
         validStayResult(answer,Number(deal.id),day,departure.value,policy.guests);
     }
-    function prepareChoice(row) {
+    let stopPreview=()=>{};
+    function prepareChoice(row,preview=false) {
+      stopPreview();
+      connectCheckout();
       clearTimeout(warmTimer);
       const signature = key(row.checkin);
       if (warmQuote?.signature === signature && (!warmQuote.done || Date.now()-warmQuote.at < 15000)) return;
@@ -732,6 +742,14 @@ function dealAmenityDetail(label, detail) {
       warmTimer = setTimeout(() => {
         if (document.hidden || !ui.isConnected || checkoutBusy || check.disabled ||
             selected !== row.checkin || key(selected) !== signature || departure.value !== row.checkout) return;
+        if (preview) {
+          // Limit speculative lookups across reloads. Storage blocked? Wait for a user action.
+          try {
+            const tag='sd-week-preview:'+deal.id;
+            if (Date.now()-Number(sessionStorage.getItem(tag)||0)<60000) return;
+            sessionStorage.setItem(tag,String(Date.now()));
+          } catch (_) { return; }
+        }
         const active=warmQuote={signature, at:Date.now(), pending:request(selected,false).catch(()=>null)};
         active.pending.then(answer=>{
           active.done=true;
@@ -749,10 +767,12 @@ function dealAmenityDetail(label, detail) {
           priceNotice(before,stayTotal(after),check);
           priceVisibleAt=performance.now();
         });
-      },250);
+      },preview?0:180);
     }
     async function selectedQuote(day, generationAtClick) {
       clearTimeout(warmTimer);
+      stopPreview();
+      if (fixedOptions) connectCheckout();
       const candidate = warmQuote;
       warmQuote = null;
       if (candidate?.signature === key(day)) {
@@ -766,6 +786,7 @@ function dealAmenityDetail(label, detail) {
       const button=e.target.closest('[data-quick-arrival]');if(!button||button.disabled||checkoutBusy)return;
       const r=quickOptions().find(r=>r.checkin===button.dataset.quickArrival&&r.checkout===button.dataset.quickDeparture);
       if(!r){renderQuickStays();return;}
+      if (e.isTrusted) stopPreview();
       trackFunnel('selected');
       nights=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000);nightsInput.value=String(nights);start=r.checkin;startInput.value=start;
       selectDay(r.checkin);
@@ -966,7 +987,23 @@ function dealAmenityDetail(label, detail) {
       const available = quickOptions().find(row=>row.status==='available');
       const firstOption = available ? quickList.querySelector('[data-quick-arrival="'+available.checkin+'"]') : quickList.querySelector('button');
       if(firstOption)firstOption.click();
-      // Prepare the preselected weekend on explicit checkout intent, never on page load.
+      // One look-up only after a sustained view of the selected weekend.
+      if (available && validMottoOffer(available.options?.[0]) && typeof IntersectionObserver==='function'
+          && !navigator.connection?.saveData && !/^(slow-)?2g$/.test(navigator.connection?.effectiveType||'')) {
+        let dwell;
+        const observer=new IntersectionObserver(entries=>{
+          clearTimeout(dwell);
+          if (entries[entries.length-1]?.intersectionRatio<0.5 || document.hidden) return;
+          dwell=setTimeout(()=>{
+            if (!ui.isConnected || document.hidden || check.hidden || check.disabled || checkoutBusy ||
+                selected!==available.checkin || departure.value!==available.checkout || warmQuote) return;
+            prepareChoice(available,true);
+          },600);
+        },{threshold:0.5});
+        stopPreview=()=>{clearTimeout(dwell);observer.disconnect();stopPreview=()=>{};};
+        observer.observe(quickList);
+      }
+      // Keyboard and pointer intent also work when the observer isn't available.
       function prepareDefault(e) {
         if (!e.isTrusted || check.disabled || check.hidden || !selected || checkoutBusy ||
             (e.type==='pointerenter' && e.pointerType!=='mouse')) return;
