@@ -74,6 +74,9 @@ function dealAmenityDetail(label, detail) {
     dealLoading = true;
     const previousDeal = deal;
     let pendingDeal=previousDeal;
+    // CMS hotel pages can request the public date policy alongside the deal.
+    const readPolicy = () => fetch(CONFIG.dealsEndpoint.replace(/\/deals$/, '/supplier/production/stay-options'),{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({deal_id:Number(dealId),stay:null}),signal:AbortSignal.timeout(15000)}).catch(()=>null);
+    const policyRequest = cmsDealId && Number(dealId)>0 ? readPolicy() : null;
     try {
       const response = await fetch(cmsDealId ? `${CONFIG.dealsEndpoint}/${encodeURIComponent(dealId)}` : CONFIG.dealsEndpoint, { method: "GET", mode: "cors", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15000), headers: { Accept: "application/json" } });
       const data = response.ok ? await response.json() : null;
@@ -83,8 +86,8 @@ function dealAmenityDetail(label, detail) {
       // Approved flexible stays remain accessible even when the old fixed offer expires.
       // The capability endpoint independently checks approval and exact supplier identity.
       try {
-        const capResponse=await fetch(CONFIG.dealsEndpoint.replace(/\/deals$/, '/supplier/production/stay-options'),{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({deal_id:Number(dealId),stay:null}),signal:AbortSignal.timeout(15000)});
-        if(capResponse.ok){const p=await capResponse.json();stayCapability=p;if(p.mode==='fixed-options'){mottoDecember=false;delftDecember=false;}if(validStayPolicy(p,Number(dealId))&&p.deal?.id===Number(dealId)&&p.deal.source==='provider_sync'&&(p.deal.booking_enabled===false||['free-calendar','fixed-options'].includes(p.mode)&&p.can_book===true)){pendingDeal={...(pendingDeal?.content_verified===true?pendingDeal:{}),...p.deal};if(checkoutBusy)return;deal=pendingDeal;gallery=getImages(pendingDeal);renderFlexibleDeal(p);bindDealEvents();await initStayChoice(p);return;}}
+        const capResponse=await (policyRequest || readPolicy());
+        if(capResponse?.ok){const p=await capResponse.json();stayCapability=p;if(p.mode==='fixed-options'){mottoDecember=false;delftDecember=false;}if(validStayPolicy(p,Number(dealId))&&p.deal?.id===Number(dealId)&&p.deal.source==='provider_sync'&&(p.deal.booking_enabled===false||['free-calendar','fixed-options'].includes(p.mode)&&p.can_book===true)){pendingDeal={...(pendingDeal?.content_verified===true?pendingDeal:{}),...p.deal};if(checkoutBusy)return;deal=pendingDeal;gallery=getImages(pendingDeal);renderFlexibleDeal(p);bindDealEvents();await initStayChoice(p);return;}}
       }catch{}
       }
       if (Number(dealId) === 83 || pendingDeal?.stay_policy?.mode==='fixed-options') return showError('Verblijven tijdelijk niet beschikbaar', 'De weekendopties kunnen op dit moment niet worden bevestigd. Probeer het opnieuw.',true);
@@ -670,6 +673,12 @@ function dealAmenityDetail(label, detail) {
     const entry=d=>{const r=cache.get(key(d));return r||null;};
     const quick=ui.querySelector('.sd-quick-stays'),quickList=ui.querySelector('.sd-quick-list');
     let quickSignature='',quickTimer;
+    function stayTotal(o){
+      return (Math.round(o.price*100)+(o.local_fees||[]).reduce((sum,f)=>sum+Math.round(f.amount*100),0))/100;
+    }
+    function feeSplit(o){
+      return o?.local_fees?.length ? '<p>'+cash(o.price)+' online · '+cash(stayTotal(o)-o.price)+' ter plaatse</p>' : '';
+    }
     function quickOptions(){
       const now=Date.now();
       if (policy.mode === 'fixed-options') return policy.options.map(option => {
@@ -686,7 +695,7 @@ function dealAmenityDetail(label, detail) {
       quick.hidden=!options.length;ui.querySelector('.sd-other-dates').hidden=fixedOptions||!options.length;
       const signature=JSON.stringify(options.map(r=>[r.checkin,r.checkout,r.status,r.options[0],selected===r.checkin&&departure.value===r.checkout,checkoutBusy]));
       if(signature!==quickSignature){quickSignature=signature;quickList.innerHTML=options.map(r=>{const o=r.options[0],count=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000),active=selected===r.checkin&&departure.value===r.checkout;
-        return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}><span><strong>${fixedOptions?periodLabel(r.checkin,r.checkout):dateLabel(r.checkin)+" – "+dateLabel(r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} personen</small>${(o?.local_fees||[]).map(f=>`<small>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</small>`).join('')}</span><span class="sd-quick-price"><strong>${o?escapeHtml(cash(o.price)):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken')}</strong><small>${o?'totaal':''}</small></span><span aria-hidden="true">${active?'✓':'→'}</span></button>`;
+        return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}><span><strong>${fixedOptions?periodLabel(r.checkin,r.checkout):dateLabel(r.checkin)+" – "+dateLabel(r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} personen</small>${(o?.local_fees||[]).map(f=>`<small>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</small>`).join('')}</span><span class="sd-quick-price"><strong>${o?escapeHtml(cash(stayTotal(o))):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken')}</strong><small>${o?'totaal':''}</small></span><span aria-hidden="true">${active?'✓':'→'}</span></button>`;
       }).join('');}
       if(options.length&&!fixedOptions)quickTimer=setTimeout(()=>{if(ui.isConnected)renderQuickStays();},Math.max(100,Math.min(...options.map(r=>(r.price_checked_at||r.checked_at)+600000-Date.now()))+25));
     }
@@ -700,6 +709,11 @@ function dealAmenityDetail(label, detail) {
       if (!fixedOptions) { check.click(); return; }
       check.textContent = r.status === 'available' ? 'Verder naar betalen →' : 'Controleer beschikbaarheid';
       if (r.status === 'unavailable') check.disabled = true;
+      if (!check.disabled && (window.matchMedia('(max-width: 760px)').matches || check.getBoundingClientRect().bottom > window.innerHeight - 24)) {
+        selection.scrollIntoView({block:'center',behavior:'instant'});
+        check.style.scrollMarginBottom='32px';
+        check.scrollIntoView({block:'nearest',behavior:'instant'});
+      }
       const offer = r.options?.[0];
       if (offer && validMottoOffer(offer)) {
         result.innerHTML = '<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(offer.cancellation)+'</p></details>';
@@ -772,7 +786,7 @@ function dealAmenityDetail(label, detail) {
     ui.querySelectorAll('[data-week]').forEach(b=>b.addEventListener('click',()=>{if(checkoutBusy)return;const d=dateAdd(start,7*Number(b.dataset.week));startInput.value=d<policy.start?policy.start:d;changeWeek();}));
     retry.addEventListener('click',()=>{if(checkoutBusy||loading)return;retries=0;failures.clear();if(Date.now()<retryAt){status.textContent=`Probeer opnieuw over ${Math.ceil((retryAt-Date.now())/1000)} seconden. Je kunt wel een dag kiezen.`;return;}for(const [k,r] of cache){if(r.valid_until<=Date.now())cache.delete(k);}loadWeek();});
     function selectDay(day){stopRetry();pendingDays.clear();generation++;loading=false;clearTimeout(debounce);clearQuote();selected=day;arrival.value=selected;departure.min=dateAdd(selected,1);departure.value=dateAdd(selected,nights);const r=entry(selected),o=r?.status==='available'?r.options[0]:null;
-      selection.hidden=false;selection.innerHTML=`<h3>Jouw verblijf</h3><div class="sd-week-summary-dates"><span>Inchecken<strong>${dateLabel(selected)}</strong></span><span>Uitchecken<strong>${dateLabel(departure.value)}</strong></span></div><div class="sd-week-summary-total"><span>${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen</span><strong>${o?escapeHtml(cash(o.price)):'Prijs controleren'}</strong></div>`+(o?.local_fees||[]).map(f=>`<p>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</p>`).join('');
+      selection.hidden=false;selection.innerHTML=`<h3>Jouw verblijf</h3><div class="sd-week-summary-dates"><span>Inchecken<strong>${dateLabel(selected)}</strong></span><span>Uitchecken<strong>${dateLabel(departure.value)}</strong></span></div><div class="sd-week-summary-total"><span>${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen</span><strong>${o?escapeHtml(cash(stayTotal(o))):'Prijs controleren'}</strong></div>`+feeSplit(o)+(o?.local_fees||[]).map(f=>`<p>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</p>`).join('');
       check.hidden=false;check.disabled=false;check.textContent='Controleer prijs en beschikbaarheid';status.textContent='Controleer je keuze voor de actuele prijs en voorwaarden.';renderDays();
     }
     days.addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(!b||b.disabled||checkoutBusy)return;trackFunnel('selected');selectDay(b.dataset.day);});
@@ -818,7 +832,8 @@ function dealAmenityDetail(label, detail) {
         if(mottoDecember || fixedOptions)selectedOffer=o;
         const local=o.local_fees.reduce((total,f)=>total+Math.round(f.amount*100),0)/100;
         const total=o.price+local;
-        selection.querySelector('.sd-week-summary-total strong').textContent=cash(mottoDecember?total:o.price);
+        selection.querySelector('.sd-week-summary-total strong').textContent=cash(total);
+        selection.querySelectorAll('p').forEach(p=>p.remove());
         deal={...deal,price:o.price,deal_price:o.price,room:o.room,board:o.board,cancellation_policy:o.cancellation,travel_period_start:r.checkin,travel_period_end:r.checkout,minimum_nights:r.nights,booking_enabled:true};
         if(mottoDecember) {
           selection.querySelector('h3').textContent='Jouw verblijf';
@@ -828,7 +843,7 @@ function dealAmenityDetail(label, detail) {
             '<p><strong>'+escapeHtml(o.room)+'</strong> · '+escapeHtml(o.board)+'</p><p><strong>'+cash(total)+' totaal voor twee</strong><br>'+cash(o.price)+' online · '+cash(local)+' ter plaatse volgens het hoteltarief</p>'+
             '<p>'+escapeHtml(o.cancellation.split('. ')[0])+'.</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
         } else {
-          result.innerHTML='<p><strong>'+cash(o.price)+' totaal</strong> · '+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p><details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>'+o.local_fees.map(f=>'<p>'+escapeHtml(f.description)+': '+cash(f.amount)+' ter plaatse</p>').join('');
+          result.innerHTML='<p><strong>'+cash(total)+' totaal</strong> · '+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p>'+feeSplit(o)+'<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>'+o.local_fees.map(f=>'<p>'+escapeHtml(f.description)+': '+cash(f.amount)+' ter plaatse</p>').join('');
         }
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
