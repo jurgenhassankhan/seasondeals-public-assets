@@ -364,7 +364,13 @@
 
   function resolveDeals(data) {
     const candidates = [data, data?.items, data?.deals, data?.records, data?.data, data?.data?.items, data?.result, data?.result?.items];
-    return candidates.find(Array.isArray) || [];
+    const items = candidates.find(Array.isArray);
+    // A server error can arrive as HTTP 200; it is not an empty catalogue.
+    if (!items || data?.error || data?.success === false ||
+        items.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+      throw new Error("De server gaf geen geldige deallijst terug.");
+    }
+    return items;
   }
 
   function isPublicDeal(deal) {
