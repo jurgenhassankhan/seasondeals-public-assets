@@ -705,28 +705,60 @@ function dealAmenityDetail(label, detail) {
     // SD-SPEED-20261215. Warm one read-only quote only after a deliberate choice.
     // Never submit an order or start a payment here. The checkout still revalidates.
     let warmTimer, warmQuote;
+    let priceVisibleAt=0;
+    function priceNotice(displayedOption,total,button) {
+      const previous=stayTotal(displayedOption);
+      const summary=selection.querySelector('.sd-week-summary-total');
+      const notice=document.createElement('p');
+      notice.setAttribute('role','status');
+      notice.style.cssText='font-size:14px;line-height:1.4;margin:8px 0 0';
+      notice.textContent=previous!==total
+        ? 'Prijs gewijzigd van '+cash(previous)+' naar '+cash(total)+'.'
+        : 'De verdeling tussen online en ter plaatse betalen is gewijzigd.';
+      summary.after(notice);
+      button.textContent='Akkoord en naar betalen →';
+    }
+    function freshQuote(answer,day) {
+      return answer && answer.status==='available' && answer.can_book===true &&
+        !answer.cached && !answer.indicative && answer.checked_at>=Date.now()-15000 &&
+        answer.valid_until>Date.now()+3000 &&
+        validStayResult(answer,Number(deal.id),day,departure.value,policy.guests);
+    }
     function prepareChoice(row) {
       clearTimeout(warmTimer);
       const signature = key(row.checkin);
-      if (warmQuote?.signature === signature && Date.now()-warmQuote.at < 15000) return;
+      if (warmQuote?.signature === signature && (!warmQuote.done || Date.now()-warmQuote.at < 15000)) return;
       warmQuote = null;
       warmTimer = setTimeout(() => {
         if (document.hidden || !ui.isConnected || checkoutBusy || check.disabled ||
             selected !== row.checkin || key(selected) !== signature || departure.value !== row.checkout) return;
-        warmQuote = {signature, at:Date.now(), pending:request(selected,false).catch(()=>null)};
+        const active=warmQuote={signature, at:Date.now(), pending:request(selected,false).catch(()=>null)};
+        active.pending.then(answer=>{
+          active.done=true;
+          if(active!==warmQuote || !ui.isConnected || checkoutBusy || check.disabled || check.hidden ||
+             selected!==row.checkin || key(selected)!==signature || !freshQuote(answer,selected)) return;
+          active.at=answer.checked_at;
+          const before=entry(selected)?.options?.[0], after=answer.options[0];
+          if (!validMottoOffer(before) || !validMottoOffer(after)) return;
+          const changes=mottoDifferences(before,after);
+          if (!changes.length || changes.some(c=>c.field!=='price' && c.field!=='local_fees')) return;
+          const details=result.innerHTML;
+          cache.set(signature,answer);
+          selectDay(selected);
+          result.innerHTML=details;
+          priceNotice(before,stayTotal(after),check);
+          priceVisibleAt=performance.now();
+        });
       },250);
     }
     async function selectedQuote(day, generationAtClick) {
       clearTimeout(warmTimer);
       const candidate = warmQuote;
       warmQuote = null;
-      if (candidate?.signature === key(day) && Date.now()-candidate.at < 15000) {
+      if (candidate?.signature === key(day)) {
         const answer = await candidate.pending;
         if (generationAtClick!==quoteGeneration || !ui.isConnected) return null;
-        if (answer && answer.status==='available' && answer.can_book===true &&
-            !answer.cached && !answer.indicative && answer.checked_at>=Date.now()-15000 &&
-            answer.valid_until>Date.now()+3000 &&
-            validStayResult(answer,Number(deal.id),day,departure.value,policy.guests)) return answer;
+        if (freshQuote(answer,day)) return answer;
       }
       return request(day,false);
     }
@@ -842,9 +874,11 @@ function dealAmenityDetail(label, detail) {
     for(const event of ['input','change']){arrival.addEventListener(event,changeArrival);departure.addEventListener(event,changeDeparture);}
     check.addEventListener('click',async()=>{
       if(checkoutBusy||!selected)return;
+      const updated=check.textContent==='Akkoord en naar betalen →';
+      if (updated && performance.now()-priceVisibleAt<500) return;
       trackFunnel('checking');
       const displayedOption = fixedOptions ? entry(selected)?.options?.[0] : null;
-      const continueToPayment = fixedOptions && validMottoOffer(displayedOption) && check.textContent === 'Verder naar betalen →';
+      const continueToPayment = fixedOptions && validMottoOffer(displayedOption) && (updated || check.textContent === 'Verder naar betalen →');
       stopRetry();pendingDays.clear();generation++;loading=false;clearTimeout(debounce);clearQuote();const id=quoteGeneration,d=selected;check.disabled=true;result.textContent='Prijs ophalen… Even geduld a.u.b.';
       try{const r=await selectedQuote(d,id);if(id!==quoteGeneration||!ui.isConnected)return;
         trackFunnel(['available','unavailable'].includes(r.status)?r.status:'unknown');
@@ -864,7 +898,7 @@ function dealAmenityDetail(label, detail) {
         if(mottoDecember || fixedOptions)selectedOffer=o;
         if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:Math.min(r.valid_until-3000,r.checked_at+15000)};
         const local=o.local_fees.reduce((total,f)=>total+Math.round(f.amount*100),0)/100;
-        const total=o.price+local;
+        const total=stayTotal(o);
         selection.querySelector('.sd-week-summary-total strong').textContent=cash(total);
         selection.querySelectorAll('p').forEach(p=>p.remove());
         deal={...deal,price:o.price,deal_price:o.price,room:o.room,board:o.board,cancellation_policy:o.cancellation,travel_period_start:r.checkin,travel_period_end:r.checkout,minimum_nights:r.nights,booking_enabled:true};
@@ -876,13 +910,20 @@ function dealAmenityDetail(label, detail) {
             '<p><strong>'+escapeHtml(o.room)+'</strong> · '+escapeHtml(o.board)+'</p><p><strong>'+cash(total)+' totaal voor twee</strong><br>'+cash(o.price)+' online · '+cash(local)+' ter plaatse volgens het hoteltarief</p>'+
             '<p>'+escapeHtml(o.cancellation.split('. ')[0])+'.</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
         } else {
-          result.innerHTML='<p><strong>'+cash(total)+' totaal</strong> · '+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p>'+feeSplit(o)+'<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>'+o.local_fees.map(f=>'<p>'+escapeHtml(f.description)+': '+cash(f.amount)+' ter plaatse</p>').join('');
+          result.innerHTML='<p>'+(fixedOptions?'':'<strong>'+cash(total)+' totaal</strong> · ')+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p>'+feeSplit(o)+'<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>'+o.local_fees.map(f=>'<p>'+escapeHtml(f.description)+': '+cash(f.amount)+' ter plaatse</p>').join('');
         }
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
           const changes = mottoDifferences(displayedOption,o);
-          if (changes.length && !await reviewHotelNotes('',{terms:o,changes},displayedOption)) return;
-          if (id===quoteGeneration && r.valid_until>Date.now()) form.requestSubmit(book);
+          // SD-INLINE-20261215. A new total needs a deliberate click, never automatic acceptance.
+          if (fixedOptions && changes.length && changes.every(c=>c.field==='price'||c.field==='local_fees')) {
+            priceNotice(displayedOption,total,book);
+            book.focus({preventScroll:true});
+            book.scrollIntoView({block:'nearest',behavior:'instant'});
+          } else {
+            if (changes.length && !await reviewHotelNotes('',{terms:o,changes},displayedOption)) return;
+            if (id===quoteGeneration && r.valid_until>Date.now()) form.requestSubmit(book);
+          }
         }
         expiry=setTimeout(()=>{if(id===quoteGeneration&&!checkoutBusy){clearQuote();check.hidden=false;check.disabled=false;result.textContent='Controleer de prijs opnieuw om verder te gaan.';}},Math.max(0,r.valid_until-Date.now()));
       }catch(e){if(id===quoteGeneration){result.textContent=fixedOptions?'Probeer het over een moment opnieuw.':e.message;await showHotelAlternative(id);}}
@@ -925,6 +966,15 @@ function dealAmenityDetail(label, detail) {
       const available = quickOptions().find(row=>row.status==='available');
       const firstOption = available ? quickList.querySelector('[data-quick-arrival="'+available.checkin+'"]') : quickList.querySelector('button');
       if(firstOption)firstOption.click();
+      // Prepare the preselected weekend on explicit checkout intent, never on page load.
+      function prepareDefault(e) {
+        if (!e.isTrusted || check.disabled || check.hidden || !selected || checkoutBusy ||
+            (e.type==='pointerenter' && e.pointerType!=='mouse')) return;
+        const row=entry(selected);
+        if (row?.status==='available' && validMottoOffer(row.options?.[0])) prepareChoice(row);
+      }
+      check.addEventListener('pointerenter',prepareDefault);
+      check.addEventListener('focus',prepareDefault);
       return;
     }
     // Only search when the booking panel is visible, once; never poll in the background.
