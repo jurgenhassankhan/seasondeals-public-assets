@@ -35,6 +35,7 @@ function dealAmenityDetail(label, detail) {
   let delftDecember = Number(dealId) === 41;
   const promoArrival = '2026-12-04', promoDeparture = '2026-12-05';
   let selectedOffer = null;
+  let rateRef = null;
   function validMottoOffer(o) {
     return o && [o.room,o.board,o.cancellation].every(v=>typeof v==='string' && v.trim()) &&
       Number.isFinite(o.price) && o.price>0 && Array.isArray(o.local_fees) &&
@@ -282,6 +283,8 @@ function dealAmenityDetail(label, detail) {
       // The backend verifies provider=nuitee, production approval, occupancy and price.
       // Never send a supplier deal through the ordinary partner checkout.
       const request = supplier ? supplierRequest(deal.id, checkin, checkout, guests) : { deal_id: deal.id, checkin, checkout, guests };
+      if (supplier && rateRef && rateRef.checkin===checkin && rateRef.checkout===checkout && rateRef.guests===guests && rateRef.until>Date.now()) request.rate_ref=rateRef.id;
+      rateRef=null;
       journeyRequest=request;
       recordBookingJourney(journey,'started',request);
       let response = supplier ? await recoverSupplierCheckout(request) : await fetch(CONFIG.checkoutEndpoint, { method: "POST", mode: "cors", credentials: "omit", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(request) });
@@ -748,7 +751,7 @@ function dealAmenityDetail(label, detail) {
         result.innerHTML = '<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(offer.cancellation)+'</p></details>';
       }
     });
-    function clearQuote(){quoteGeneration++;chosen=null;selectedOffer=null;clearTimeout(expiry);book.hidden=true;book.style.display='none';book.disabled=true;result.textContent='';showBookingMessage('','info');}
+    function clearQuote(){quoteGeneration++;chosen=null;selectedOffer=null;rateRef=null;clearTimeout(expiry);book.hidden=true;book.style.display='none';book.disabled=true;result.textContent='';showBookingMessage('','info');}
     function clearSelection(){clearQuote();selected='';arrival.value='';departure.value='';selection.hidden=true;check.hidden=true;check.disabled=false;}
     function renderDays(){
       renderQuickStays();
@@ -762,7 +765,7 @@ function dealAmenityDetail(label, detail) {
       }).join('');
     }
     async function request(d,calendar){
-      const end=dateAdd(d,nights),response=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({deal_id:Number(deal.id),stay:{checkin:d,checkout:end,guests:policy.guests,calendar}}),signal:AbortSignal.timeout(45000)});
+      const end=dateAdd(d,nights),response=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({deal_id:Number(deal.id),stay:{checkin:d,checkout:end,guests:policy.guests,calendar,...(fixedOptions && !calendar ? {handoff:true} : {})}}),signal:AbortSignal.timeout(45000)});
       if(!response.ok)throw Error('De controle is niet gelukt. Probeer het opnieuw.');
       const r=await response.json();
       if(!validStayResult(r,Number(deal.id),d,end,policy.guests))throw Error('De beschikbaarheid kon niet worden bevestigd.');
@@ -859,6 +862,7 @@ function dealAmenityDetail(label, detail) {
         }
         chosen=r;cache.set(key(d),r);renderDays();
         if(mottoDecember || fixedOptions)selectedOffer=o;
+        if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:Math.min(r.valid_until-3000,r.checked_at+15000)};
         const local=o.local_fees.reduce((total,f)=>total+Math.round(f.amount*100),0)/100;
         const total=o.price+local;
         selection.querySelector('.sd-week-summary-total strong').textContent=cash(total);
@@ -1018,6 +1022,7 @@ function checkoutDisplayedTerms(deal) {
       const quoteRejected = (mottoDecember || stayCapability?.mode === 'fixed-options') && response.status === 400 &&
         ['Approved production quote required', 'No approved, margin-safe production offer is available'].includes(data?.message);
       if (quoteRejected) {
+        if (request.rate_ref) { delete request.rate_ref; quoteRetries++; continue; }
         if (quoteRetries < 2) {
           quoteRetries++;
           showBookingMessage('Het hotel bevestigt de kamer opnieuw. Even geduld…', 'info');
