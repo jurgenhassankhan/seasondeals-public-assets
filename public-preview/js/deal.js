@@ -988,9 +988,17 @@ function dealAmenityDetail(label, detail) {
       quick.querySelector('.sd-quick-intro').hidden=true;
       quick.querySelector(':scope > small').textContent='Bij het boeken controleren we de prijs en beschikbaarheid opnieuw.';
       arrival.readOnly=true;departure.readOnly=true;renderQuickStays();
-      const available = quickOptions().find(row=>row.status==='available');
-      const firstOption = available ? quickList.querySelector('[data-quick-arrival="'+available.checkin+'"]') : quickList.querySelector('button');
+      const initial = initialFixedStay(quickOptions(), window.location.search);
+      const available = initial?.status==='available' ? initial : null;
+      const firstOption = initial && Array.from(quickList.querySelectorAll('[data-quick-arrival]')).find(el=>
+        el.dataset.quickArrival===initial.checkin && el.dataset.quickDeparture===initial.checkout);
       if(firstOption)firstOption.click();
+      else {
+        clearSelection();
+        const notice=quick.querySelector('.sd-quick-intro');
+        notice.hidden=false;
+        notice.textContent='Deze datumcombinatie is niet beschikbaar. Kies een ander verblijf.';
+      }
       // One look-up only after a sustained view of the selected weekend.
       if (available && validMottoOffer(available.options?.[0]) && typeof IntersectionObserver==='function'
           && !navigator.connection?.saveData && !/^(slow-)?2g$/.test(navigator.connection?.effectiveType||'')) {
@@ -1069,6 +1077,14 @@ function dealAmenityDetail(label, detail) {
       finally {if(id===generation)button.disabled=false;}
     });
   }
+  function initialFixedStay(rows, query) {
+    const params = new URLSearchParams(query);
+    if (!params.has('checkin') && !params.has('checkout')) return rows.find(row=>row.status==='available') || rows.find(row=>row.status!=='unavailable');
+    const a=params.get('checkin'), b=params.get('checkout');
+    if (params.getAll('checkin').length!==1 || params.getAll('checkout').length!==1 || !validStayDay(a) || !validStayDay(b) || b<=a) return null;
+    return rows.find(row=>row.checkin===a && row.checkout===b && row.status!=='unavailable');
+  }
+
   function validStayDay(value) {return typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value+'T00:00:00Z')) && new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;}
   function validStayPolicy(p,id,fixed=false) {if(p?.mode==='fixed-options')return p.deal_id===id&&Array.isArray(p.options)&&p.options.length>0&&p.options.length<=12&&p.options.every(o=>validStayDay(o.checkin)&&validStayDay(o.checkout)&&o.checkin>=p.start&&o.checkout>o.checkin)&&validStayPolicy({...p,mode:'free-calendar'},id,true);if(p?.mode==='free-calendar')return p.enabled===true&&p.deal_id===id&&(fixed||[33,36,41,52].includes(id))&&p.can_book===true&&validStayDay(p.start)&&p.end===null&&p.min_nights===1&&p.max_nights===null&&Number.isInteger(p.guests)&&p.guests>=1&&p.guests<=6&&typeof p.expected_terms==='string';return !!p && p.enabled===true && p.deal_id===id && p.can_book===false && validStayDay(p.start) && validStayDay(p.end) && p.start<p.end && Number.isInteger(p.min_nights) && Number.isInteger(p.max_nights) && p.min_nights>=1 && p.max_nights>=p.min_nights && p.max_nights<=30 && Number.isInteger(p.guests) && p.guests>=1 && p.guests<=6;}
   function validStayDates(p,a,b) {const nights=(Date.parse(b)-Date.parse(a))/86400000;return validStayDay(a)&&validStayDay(b)&&a>=p.start&&b<=p.end&&nights>=p.min_nights&&nights<=p.max_nights;}

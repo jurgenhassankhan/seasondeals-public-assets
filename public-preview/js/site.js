@@ -437,7 +437,15 @@
     addButton(currentPage + 1, "Volgende →", currentPage === pageCount);
   }
 
+  function cardDates(deal, stay) {
+    if (!stay || deal.stay_policy?.mode !== 'fixed-options' || !deal.stay_policy.enabled || !matchesSearchStay(deal, stay)) return deal;
+    const same = deal.display_stay?.checkin === stay.checkin && deal.display_stay.checkout === stay.checkout;
+    return {...deal, display_stay:stay, deal_price:same ? deal.deal_price : null,
+      price:same ? deal.price : null, original_price:null, selectedDates:true};
+  }
+
   function createDealCard(deal) {
+    deal = cardDates(deal, searchStay);
     const fixedDates=deal.stay_policy?.enabled===true&&deal.stay_policy.mode==='fixed-options';
     const flexible = deal.source === "provider_sync" && deal.stay_policy?.enabled === true&&!fixedDates;
     const category = getCategory(deal);
@@ -456,7 +464,8 @@
     const detailUrl = typeof deal.seo_url === "string" && /^\/deals\/[a-z0-9-]+$/.test(deal.seo_url) ? deal.seo_url : `${CONFIG.dealPage}?id=${encodeURIComponent(deal.id)}&view=inventory-v2`;
     const card = document.createElement("a");
     card.className = "deal-card";
-    card.href = detailUrl;
+    card.href = deal.selectedDates ? detailUrl + (detailUrl.includes('?') ? '&' : '?') +
+      new URLSearchParams({checkin:deal.display_stay.checkin,checkout:deal.display_stay.checkout}) : detailUrl;
     card.target = "_self";
     card.ariaLabel = `Bekijk deal: ${title}`;
     card.dataset.category = category;
@@ -474,7 +483,7 @@
         ${rating > 0 ? `<div class="rating"><span>★</span> ${escapeHtml(formatDecimal(rating))}${reviews > 0 ? ` · ${escapeHtml(formatNumber(reviews))} beoordelingen` : ""}</div>` : ""}
         ${!fixedDates && deal.source === "provider_sync" && ([33,52].includes(Number(deal.id)) || flexible) ? '<p class="deal-partner">Kies zelf je aankomst- en vertrekdatum</p>' : ""}
         <ul>${features.length ? features.map((feature) => `<li>✓ ${escapeHtml(feature)}</li>`).join("") : `<li>Bekijk de deal voor alle details</li>`}</ul>
-        <div class="price-row"><span>${!checking && !flexible && originalPrice > price ? `<del>${escapeHtml(formatCurrency(originalPrice))}</del>` : ""}<strong>${fixedDates?(price?`Vanaf ${escapeHtml(formatCurrency(price))}`:"Bekijk prijzen"):flexible ? "Prijs ophalen…" : `Prijs ${escapeHtml(formatCurrency(price))}`}</strong><small>${fixedDates&&deal.display_stay?escapeHtml(new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkin))+" – "+new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkout))+" · 2 personen"):flexible ? "Controleer prijs en beschikbaarheid" : remaining === null ? "Bekijk de actuele beschikbaarheid" : `Actuele voorraad: ${formatNumber(remaining)}`}</small></span><div class="deal-card-cta">Bekijk deal →</div></div>
+        <div class="price-row"><span>${!checking && !flexible && originalPrice > price ? `<del>${escapeHtml(formatCurrency(originalPrice))}</del>` : ""}<strong>${fixedDates?(price?`${deal.selectedDates ? "" : "Vanaf "}${escapeHtml(formatCurrency(price))}`:(deal.selectedDates?"Bekijk prijs":"Bekijk prijzen")):flexible ? "Prijs ophalen…" : `Prijs ${escapeHtml(formatCurrency(price))}`}</strong><small>${fixedDates&&deal.display_stay?escapeHtml(new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkin))+" – "+new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(deal.display_stay.checkout))+" · 2 personen"):flexible ? "Controleer prijs en beschikbaarheid" : remaining === null ? "Bekijk de actuele beschikbaarheid" : `Actuele voorraad: ${formatNumber(remaining)}`}</small></span><div class="deal-card-cta">Bekijk deal →</div></div>
       </div>`;
     if (previewUntil) {
       card.querySelector(".stock-badge")?.remove();
