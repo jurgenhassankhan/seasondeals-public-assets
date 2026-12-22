@@ -679,8 +679,25 @@ function dealAmenityDetail(label, detail) {
     function stayTotal(o){
       return (Math.round(o.price*100)+(o.local_fees||[]).reduce((sum,f)=>sum+Math.round(f.amount*100),0))/100;
     }
-    function feeSplit(o){
-      return o?.local_fees?.length ? '<p>'+cash(o.price)+' online · '+cash(stayTotal(o)-o.price)+' ter plaatse</p>' : '';
+    // SD-ONLINE-20261222. One summary for the chosen date and the refreshed quote.
+    // The date picker and change checks still compare the full stay total.
+    function renderStaySummary(o, placeholder='Prijs controleren') {
+      const fees=(o?.local_fees || []).filter(f=>f.amount>0).map(f=>{
+        const name=String(f.description || '').trim().replace(/^(?:city tax|tourist tax|tourism tax|toeristenbelasting)$/i,'toeristenbelasting');
+        return '<p style="margin:5px 0 0;overflow-wrap:anywhere;text-wrap:balance">+ '+escapeHtml(cash(f.amount))+' '+escapeHtml(name || 'lokale kosten')+', te betalen bij het hotel.</p>';
+      }).join('');
+      selection.innerHTML=`
+        <h3>Jouw verblijf</h3>
+        <div class="sd-week-summary-dates">
+          <span>Inchecken<strong>${dateLabel(selected)}</strong></span>
+          <span>Uitchecken<strong>${dateLabel(departure.value)}</strong></span>
+        </div>
+        <div class="sd-week-summary-total" style="flex-wrap:wrap">
+          <span>${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen</span>
+          <strong style="margin-left:auto">${o?escapeHtml(cash(o.price)):escapeHtml(placeholder)}</strong>
+        </div>
+        ${o?'<div style="text-align:right;font-size:12px;line-height:1.45"><span>Online te betalen</span>'+fees+'</div>':''}`;
+      selection.hidden=false;
     }
     function quickOptions(){
       const now=Date.now();
@@ -720,7 +737,7 @@ function dealAmenityDetail(label, detail) {
       notice.setAttribute('role','status');
       notice.style.cssText='font-size:14px;line-height:1.4;margin:8px 0 0';
       notice.textContent=previous!==total
-        ? 'Prijs gewijzigd van '+cash(previous)+' naar '+cash(total)+'.'
+        ? 'Totaalprijs gewijzigd van '+cash(previous)+' naar '+cash(total)+'.'
         : 'De verdeling tussen online en ter plaatse betalen is gewijzigd.';
       summary.after(notice);
       button.textContent='Akkoord en naar betalen →';
@@ -875,7 +892,7 @@ function dealAmenityDetail(label, detail) {
     ui.querySelectorAll('[data-week]').forEach(b=>b.addEventListener('click',()=>{if(checkoutBusy)return;const d=dateAdd(start,7*Number(b.dataset.week));startInput.value=d<policy.start?policy.start:d;changeWeek();}));
     retry.addEventListener('click',()=>{if(checkoutBusy||loading)return;retries=0;failures.clear();if(Date.now()<retryAt){status.textContent=`Probeer opnieuw over ${Math.ceil((retryAt-Date.now())/1000)} seconden. Je kunt wel een dag kiezen.`;return;}for(const [k,r] of cache){if(r.valid_until<=Date.now())cache.delete(k);}loadWeek();});
     function selectDay(day){stopRetry();pendingDays.clear();generation++;loading=false;clearTimeout(debounce);clearQuote();selected=day;arrival.value=selected;departure.min=dateAdd(selected,1);departure.value=dateAdd(selected,nights);const r=entry(selected),o=r?.status==='available'?r.options[0]:null;
-      selection.hidden=false;selection.innerHTML=`<h3>Jouw verblijf</h3><div class="sd-week-summary-dates"><span>Inchecken<strong>${dateLabel(selected)}</strong></span><span>Uitchecken<strong>${dateLabel(departure.value)}</strong></span></div><div class="sd-week-summary-total"><span>${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen</span><strong>${o?escapeHtml(cash(stayTotal(o))):'Prijs controleren'}</strong></div>`+feeSplit(o)+(o?.local_fees||[]).map(f=>`<p>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</p>`).join('');
+      renderStaySummary(o);
       check.hidden=false;check.disabled=false;check.textContent='Controleer prijs en beschikbaarheid';status.textContent='Controleer je keuze voor de actuele prijs en voorwaarden.';renderDays();
     }
     days.addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(!b||b.disabled||checkoutBusy)return;trackFunnel('selected');selectDay(b.dataset.day);});
@@ -910,8 +927,7 @@ function dealAmenityDetail(label, detail) {
         if(r.status!=='available'){
           if(fixedOptions&&r.status==='unavailable'){
             cache.set(key(d),r);
-            selection.querySelector('.sd-week-summary-total strong').textContent='Uitverkocht';
-            selection.querySelectorAll('p').forEach(p=>p.remove());
+            renderStaySummary(null,'Uitverkocht');
             renderQuickStays();
           }
           result.textContent=r.status==='unavailable'?(mottoDecember?'Geen kamer beschikbaar voor 4–5 december.':'Uitverkocht. Kies een ander verblijf.'):'Probeer het over een moment opnieuw.';await showHotelAlternative(id);return;}
@@ -922,20 +938,16 @@ function dealAmenityDetail(label, detail) {
         chosen=r;cache.set(key(d),r);renderDays();
         if(mottoDecember || fixedOptions)selectedOffer=o;
         if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:reuseUntil(r)};
-        const local=o.local_fees.reduce((total,f)=>total+Math.round(f.amount*100),0)/100;
         const total=stayTotal(o);
-        selection.querySelector('.sd-week-summary-total strong').textContent=cash(total);
-        selection.querySelectorAll('p').forEach(p=>p.remove());
+        renderStaySummary(o);
         deal={...deal,price:o.price,deal_price:o.price,room:o.room,board:o.board,cancellation_policy:o.cancellation,travel_period_start:r.checkin,travel_period_end:r.checkout,minimum_nights:r.nights,booking_enabled:true};
         if(mottoDecember) {
-          selection.querySelector('h3').textContent='Jouw verblijf';
-          selection.querySelectorAll('p').forEach(p=>p.remove());
           result.innerHTML=
             (delftDecember && o.room !== 'Comfort Room' ? '<p class="notice"><strong>Beschikbaar alternatief in hetzelfde hotel</strong><br>De Comfort Room kon niet worden bevestigd. Je kunt hieronder deze andere kamer kiezen voor dezelfde datums. De foto’s hierboven tonen de oorspronkelijke Comfort Room.</p>' : '')+
-            '<p><strong>'+escapeHtml(o.room)+'</strong> · '+escapeHtml(o.board)+'</p><p><strong>'+cash(total)+' totaal voor twee</strong><br>'+cash(o.price)+' online · '+cash(local)+' ter plaatse volgens het hoteltarief</p>'+
+            '<p><strong>'+escapeHtml(o.room)+'</strong> · '+escapeHtml(o.board)+'</p>'+
             '<p>'+escapeHtml(o.cancellation.split('. ')[0])+'.</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
         } else {
-          result.innerHTML='<p>'+(fixedOptions?'':'<strong>'+cash(total)+' totaal</strong> · ')+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p>'+feeSplit(o)+'<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>'+o.local_fees.map(f=>'<p>'+escapeHtml(f.description)+': '+cash(f.amount)+' ter plaatse</p>').join('');
+          result.innerHTML='<p>'+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p><details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
         }
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
