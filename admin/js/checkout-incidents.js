@@ -5,7 +5,12 @@
   let records=[],cursor=0,scanned=0,more=false,busy=false,environment='sandbox',loadError='';
   const target=document.getElementById('incident-content'),summary=document.getElementById('incident-summary'),next=document.getElementById('incident-more');
   init();
-  async function init(){try{const admin=await core.requireAuth();if(!admin)return;core.mountShell({active:'incidents',title:'Foutmeldingen',subtitle:'Technische checkoutmeldingen en boekingen die aandacht nodig hebben.'},admin);document.getElementById('checkout-errors-refresh').addEventListener('click',loadCheckoutErrors);await loadCheckoutErrors();document.getElementById('incident-filters').addEventListener('submit',e=>{e.preventDefault();load(true);});document.getElementById('incident-environment').addEventListener('change',()=>load(true));document.getElementById('incident-search').addEventListener('input',render);next.addEventListener('click',()=>load(false));await load(true);}catch(e){summary.textContent=e.message;}}
+  async function init(){try{const admin=await core.requireAuth();if(!admin)return;core.mountShell({active:'incidents',title:'Foutmeldingen',subtitle:'Technische checkoutmeldingen en boekingen die aandacht nodig hebben.'},admin);document.getElementById('checkout-errors-refresh').addEventListener('click',loadCheckoutErrors);await loadCheckoutErrors();document.getElementById('incident-filters').addEventListener('submit',e=>{e.preventDefault();load(true);});document.getElementById('incident-environment').addEventListener('change',()=>load(true));document.getElementById('incident-search').addEventListener('input',render);next.addEventListener('click',()=>load(false));
+    const selected=location.hash.match(/^#order-([1-9]\d*)$/)?.[1];
+    if(selected) document.getElementById('incident-search').value=selected;
+    await load(true);
+    while(selected && more && !loadError && !records.some(r=>String(r.order_id)===selected))await load(false);
+    if(selected) summary.scrollIntoView({block:'center'});}catch(e){summary.textContent=e.message;}}
   async function load(reset){if(busy)return;busy=true;document.querySelectorAll('#incident-filters button,#incident-environment').forEach(el=>el.disabled=true);next.disabled=true;
     if(reset){environment=document.getElementById('incident-environment').value;records=[];cursor=0;scanned=0;more=false;target.innerHTML='';}
     loadError='';summary.textContent='Bestaande checkouts controleren…';

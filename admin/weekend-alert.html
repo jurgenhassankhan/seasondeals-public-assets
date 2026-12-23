@@ -1,6 +1,26 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Weekendalert · SeasonDeals</title><link rel="stylesheet" href="css/admin.css?v=20260722-2"><link rel="stylesheet" href="css/booking-insights.css?v=20261030-1"></head><body><main id="admin-page">
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Weekendalert · SeasonDeals</title><link rel="stylesheet" href="css/admin.css?v=20260722-2"><link rel="stylesheet" href="css/booking-insights.css?v=20261030-1"><link rel="stylesheet" href="css/activity.css?v=20261223-1"></head><body><main id="admin-page">
 <section class="panel"><div class="panel-header"><div><h2>Groeit onze mailinglijst?</h2><p>Unieke e-mailadressen sinds de start op 27 november 2026. Testinschrijvingen staan apart.</p></div><button id="alert-refresh" class="secondary-button" type="button">Vernieuwen</button></div><p id="alert-status" role="status" aria-live="polite">Gegevens laden…</p></section>
 <div id="alert-cards" class="journey-cards"></div>
+<section id="alert-directory" class="panel sd-directory" hidden>
+  <div class="panel-header"><div><h2>Inschrijvingen</h2><p>Open een e-mailadres voor de details en eerdere boekingen.</p></div>
+    <button id="alert-export" class="primary-button" type="button" disabled>Excel</button>
+  </div>
+  <div class="journey-toolbar">
+    <label>Zoeken<input id="alert-search" type="search" placeholder="E-mailadres, naam of stad" autocomplete="off"></label>
+    <label>Selectie<select id="alert-filter">
+      <option value="all">Alle inschrijvingen</option><option value="active">Bevestigd</option><option value="pending">Nog niet bevestigd</option>
+      <option value="unsubscribed">Afgemeld</option><option value="recent">Nieuw deze week</option><option value="sent">Weekendmail ontvangen door maildienst</option>
+    </select></label>
+  </div>
+  <p id="alert-count" role="status"></p><div id="alert-list" class="table-wrap"></div>
+  <div id="alert-pages" hidden><button type="button" class="secondary-button" id="alert-before">Vorige</button><span id="alert-page"></span><button type="button" class="secondary-button" id="alert-next">Volgende</button></div>
+  <p>Excel bevat alleen bevestigde adressen uit je selectie met toestemming voor de Weekendalert. Maak voor elke verzending een nieuwe export.</p>
+  <p role="status" id="alert-export-status"></p>
+</section>
+<dialog id="alert-detail" aria-labelledby="alert-title">
+  <header><h2 id="alert-title">Inschrijving</h2><button id="alert-close" type="button" aria-label="Details sluiten">×</button></header>
+  <div id="alert-person"></div><h3>Eerdere boekingen</h3><div id="alert-history" role="status"></div>
+</dialog>
 <section class="panel"><h2>Voorkeurssteden</h2><div id="alert-cities" class="table-wrap"></div></section>
 <section class="panel"><h2>Verzending en tests</h2><p id="alert-delivery"></p><p id="alert-tests"></p><p>‘Verzonden’ betekent geaccepteerd door de maildienst. Ontvangst in de inbox, openen en klikken worden hier niet gemeten. Een aanmelding ontvangt pas weekendalerts na bevestiging.</p><a href="https://www.seasondeals.nl/weekendalert" target="_blank" rel="noopener">Bekijk het inschrijfformulier →</a></section>
-</main><script src="js/config.js?v=20260721-1"></script><script src="js/core.js?v=20261127-weekendalert"></script><script src="js/weekend-alert.js?v=20261127-1"></script></body></html>
+</main><script src="js/config.js?v=20260721-1"></script><script src="js/notifications.js?v=20261223-1"></script><script src="js/core.js?v=20261223-activity1"></script><script src="js/alert-excel.js?v=20261223-1"></script><script src="js/weekend-alert.js?v=20261223-activity1"></script></body></html>

@@ -94,6 +94,7 @@
     document.body.prepend(shell);
     shell.querySelector(".admin-main").append(page);
     bindShell();
+    window.SeasonDealsNotices?.mount(window.AdminCore, admin, shell);
   }
 
   function bindShell() {
@@ -113,8 +114,18 @@
     sessionStorage.removeItem(config.userKey);
   }
 
-  function redirectToLogin() { location.replace(config.loginUrl); }
-  function redirectToDashboard() { location.replace(config.dashboardUrl); }
+  // Preserve only whitelisted internal destinations, never arbitrary redirect URLs or contact details.
+  const alertTarget=/^(index\.html#notice-(problem|cancelled)-|weekend-alert\.html#member-)[1-9]\d*$/;
+  function redirectToLogin() {
+    const target=location.pathname.split('/').pop()+location.hash;
+    if(alertTarget.test(target)) sessionStorage.setItem('sd.admin.alertTarget',target);
+    location.replace(config.loginUrl);
+  }
+  function redirectToDashboard() {
+    const target=sessionStorage.getItem('sd.admin.alertTarget');
+    sessionStorage.removeItem('sd.admin.alertTarget');
+    location.replace(alertTarget.test(target)?target:config.dashboardUrl);
+  }
   function escapeHtml(value) { return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char])); }
   function label(value) { return String(value || "").replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
   function initial(value) { return String(value || "S").trim().charAt(0).toUpperCase(); }

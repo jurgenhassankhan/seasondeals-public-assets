@@ -10,6 +10,8 @@
       if (!admin) return;
       core.mountShell({ active: "orders", title: "Omzet & orders", subtitle: "Bevestigde betalingen voor productieorders." }, admin);
       document.getElementById("orders-filters")?.addEventListener("submit", (event) => { event.preventDefault(); page = 1; load(); });
+      const selected=location.hash.match(/^#order-([1-9]\d*)$/)?.[1];
+      if(selected) document.getElementById("orders-search").value=selected;
       load();
     } catch (error) { showError(error.message); }
   }
