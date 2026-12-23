@@ -103,7 +103,8 @@
       if(ev.target.closest('[data-more]')){size+=20;draw();}
     };
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!tray.hidden){toggle(false);bell.focus();}});
-    document.addEventListener('click',e=>{if(!container.contains(e.target))toggle(false);});
+    // Drawing the next page replaces the clicked button before the event reaches document.
+    document.addEventListener('click',e=>{if(!e.composedPath().includes(container))toggle(false);});
     window.addEventListener('storage',e=>{if(e.key===storage){read=saved();draw();}});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastFetch>60000)refresh();});
     window.setInterval(refresh,120000);
