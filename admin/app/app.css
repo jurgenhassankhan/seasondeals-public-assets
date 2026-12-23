@@ -38,3 +38,47 @@ a{color:inherit}a.row,a.smallaction{text-decoration:none}a.smallaction{display:g
 @media(orientation:landscape) and (max-height:485px){header{padding-block:3px}nav{padding-block:2px}nav button{min-height:36px;flex-direction:row}main{padding-top:3px}#sheet{max-height:100%}}
 @media(display-mode:standalone){.install{display:none}}
 .hero{text-align:left;width:100%;align-items:flex-start}.hero .fig{max-width:80%;text-shadow:0 1px 5px #08282088}
+
+.quick,.duo,.smallaction,.quickBtn{display:flex;align-items:center;justify-content:center;gap:7px}
+.quick{margin:11px 0 2px}.quickBtn{flex:1;background:white;border-radius:14px;border:1px solid var(--line);font-size:.865rem;font-weight:650;min-height:44px}
+.quickBtn svg,.smallaction svg{width:18px;height:18px;color:#226854}
+#main .group button[data-act^="deal:"]{touch-action:pan-y}
+.field input{display:block;margin-top:6px;font-size:16px!important;font-weight:400!important}
+#main h2.sub{margin:22px 0 11px}.row .txt b{overflow-wrap:anywhere}.sub+.group{margin-top:11px}
+.graph{background:#fff;border:1px solid var(--line);border-radius:21px;padding:17px}
+.graph h1{font-family:inherit;font-weight:700;font-variant-numeric:tabular-nums;margin:4px 0 12px}
+.bars{display:flex;align-items:stretch;height:128px;background:repeating-linear-gradient(#edf2ef 0 1px,transparent 1px 31px)}
+.bars button{flex:1;min-width:0;display:grid;place-items:center}.bars svg{height:124px;width:100%;max-width:28px;fill:#216856}
+.bars [aria-pressed=true] svg{fill:#fa6916}.bars [aria-pressed=true]{background:#ffead388;border-radius:5px}
+.graph .line{margin:5px 0 12px}#periodSlider{width:100%;accent-color:var(--ink);border:0;padding:0;min-height:35px;margin:0 0 12px}
+@media(max-width:365px){.quickBtn{font-size:.8rem;gap:4px}.quickBtn svg{width:16px}.duo{flex-wrap:wrap}.graph{padding:10px}}
+/* Same in-app header, paper, list rhythm and controls for editing and import. */
+.work #admin-page{font-size:.96rem;line-height:1.45;overflow-wrap:anywhere}
+.work .panel,.work .import-offer,.work .deal-copy,.work .admin-photo-gallery{min-width:0;max-width:100%}
+.work .panel,.work .import-offer{background:#fff;padding:15px;border-radius:19px;border:1px solid var(--line);margin:0 0 14px}
+.work .panel .panel,.work .panel .import-offer{background:var(--paper);margin:11px 0 0;padding:11px}
+.work .panel h2,.work .panel h3,.work .panel p,.work .panel li,.work .panel label,.work summary,.work .panel small,.work details{margin:7px 0;display:block}
+.work .panel p,.work .panel small,.work .costs,.work .notice,.work .eyebrow{font-size:.88rem;color:var(--muted)}
+.work .eyebrow,.work .status-badge,.work .environment-badge{font-size:.79rem;letter-spacing:.025em;font-weight:700;color:#11604a}
+.work #admin-page button:not([data-gallery-index]),.work .secondary-button,.work dialog button{display:flex;justify-content:center;align-items:center;min-height:44px;width:100%;border:1px solid #c7d7d1;border-radius:14px;background:white;font-size:.94rem;font-weight:650;padding:9px;margin:9px 0;text-decoration:none}
+.work #admin-page button.primary-button,.work #admin-page button[type=submit],.work #admin-page #commit-selection,.work #admin-page #approve-deal,.work dialog .primary-button{background:var(--o);color:#251304;border-color:transparent}
+.work :is(input:not([type=checkbox]),textarea,select){font:400 16px -apple-system,BlinkMacSystemFont,Arial,sans-serif;color:var(--ink);max-width:100%;width:100%;min-width:0;display:block;background:white;padding:10px;border:1px solid #ccd8d2;border-radius:12px;margin:6px 0;min-height:44px}
+.work input[type=checkbox]{width:21px;height:21px;accent-color:#0e5844;vertical-align:middle}
+.work fieldset,.work details{padding:10px;min-width:0;margin:11px 0;border:1px solid #e1e9e5;border-radius:13px}
+.work #search-fields{border:0;padding:0}.work summary{font-weight:650;cursor:pointer}.work .price,.work .price-base strong{font-size:1.4rem;display:block}
+.work .import-offer>input{float:right}.work img{max-width:100%;height:auto;border-radius:14px}.work .admin-gallery-thumbnails{display:flex;overflow:auto;gap:6px}.work .admin-gallery-thumbnails button{flex:none;padding:2px}.work .admin-gallery-thumbnails img{width:70px;height:60px;object-fit:cover}.work [data-gallery-index][aria-pressed=true]{outline:2px solid #f6742b;outline-offset:-2px;border-radius:14px}.work .inclusion{display:inline-block;font-size:.84rem;background:#edf5ee;border-radius:10px;padding:6px;margin:2px}
+.work .panel :is(ul,ol){padding-left:12px}.work table,.work pre{display:block;max-width:100%;overflow:auto}.work td,.work th{text-align:left;padding:6px;font-size:.88rem}.work .toast-container{position:absolute;z-index:20;top:calc(65px + env(safe-area-inset-top));inset-inline:16px;pointer-events:none}.work .toast,.work #import-message:not(:empty){background:#07382d;color:#fff;padding:14px;font-size:.9rem;border-radius:14px;margin-bottom:9px}.work .toast-error,.work #import-message.import-error{background:#863018}.work #admin-page [hidden]{display:none!important}.work #admin-page h1{font-size:1.8rem;line-height:1.1;margin:7px 0 14px}.work dialog{max-width:94%;overflow-wrap:anywhere}.work .import-actions{margin-top:13px}.work label{font-weight:550;font-size:.92rem}.work .note{font-weight:400}.work .heading-back{font-weight:600;min-height:41px;color:#176550}.work .panel .import-offer:has(input:checked){border-color:#12684f;background:#e4f3e9}.work .panel .price-input-wrap{display:flex;align-items:center;gap:5px}.work .panel .price-input-wrap input{min-width:0;flex:1}
+
+
+.work :is(.fact,.meta-row,.price-base,#supplier-price-preview>div){display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:.875rem}
+.work :is(.fact,.meta-row)>span{color:var(--muted);max-width:45%}.work :is(.fact,.meta-row)>strong{text-align:right;max-width:62%}
+.work .status-badge,.work .environment-badge{display:inline-block;background:#e6f4eb;padding:6px 9px;margin:0 6px 6px 0;border-radius:10px}
+.work .environment-badge{background:#f9eedb;color:#81510e}.work .deal-copy{padding:9px 0 0}.work .deal-hero-placeholder{font-size:.84rem;text-align:center;padding:17px;border-radius:12px;background:#edf3ef;color:var(--muted)}
+.work .panel h3{font-size:1.04rem}.work .fact-grid{margin-top:7px}.work :is(.deal-copy,.review-card) p{white-space:pre-line}
+.work #supplier-price-preview{margin:12px 0;border-radius:14px;background:#e6f4eb;padding:14px}.work #supplier-price-preview>strong{display:block;font-size:1.65rem;letter-spacing:-.03em}.work #admin-page button.danger-button{color:#8f2b17}
+.work #admin-page button.heading-back{display:inline-flex;min-height:36px;border:none;background:none;justify-content:flex-start;padding:0;margin:0 0 8px;width:auto}
+.work details summary{display:list-item;padding:4px 0}.work .price-settings{background:#f8f6f1}.work .panel.import-intro{background:#063c32;color:#fff}.work .import-intro :is(p,.eyebrow){color:#e1f3eb}
+.work #admin-page :is(.deal-title-row,.price-columns,.import-grid)>*{min-width:0}.work .panel dialog{background:#fff;border-radius:15px;max-width:min(94vw,490px)}
+#sheet .top h2{flex:1;min-width:0}.top button{flex:none}
+.funnel{margin:15px 0;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:#fff}.funnel meter{appearance:none;display:block;width:100%;height:13px;border:0;background:#e2eee7;border-radius:12px;overflow:hidden}.funnel meter::-webkit-meter-bar{background:#e2eee7;border:0}.funnel meter::-webkit-meter-optimum-value{background:#1b6d59}.funnel .line{margin:12px 0 5px;font-size:.88rem}
+
