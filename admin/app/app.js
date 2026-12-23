@@ -161,6 +161,7 @@ function renderFeed(){
     const filtered=mode==='all'?recent:feed.items.filter(e=>mode==='attention'?['problem','cancelled'].includes(e.type):e.type===mode);
     html+=tabs('mode',{all:'Alle meldingen',paid:'Betaald',confirmed:'Bevestigd',attention:'Aandacht',signup:'Weekendalert',idle:'Niet betaald'},mode);
     html+='<p class="sm">Afgelopen 30 dagen · '+filtered.length+' '+(filtered.length===1?'melding':'meldingen')+'</p>';
+    if(mode==='signup')html+=row('members','mail','Alle aanmeldingen','Testadressen staan apart en geven geen klantmelding.','','blue');
     html+=mode==='idle'?'<p class="sm sub">Minimaal 30 minuten zonder betaling. Deze pogingen geven geen pushmelding.</p>':'';
     html+='<div class="sub">'+group(filtered.slice((p-1)*25,p*25).map(eventRow).join(''),'Geen meldingen in deze selectie.')+'</div>'+paged(p,Math.ceil(filtered.length/25))+btn('settings','Meldingen instellen');
   }
@@ -242,6 +243,22 @@ function openNotice(k){
 function dealDetail(d){
   show('Deal #'+d.id,'<h3>'+esc(d.title||d.hotel_name||'Verblijf')+'</h3>'+pairs([['Hotel',d.hotel_name||d.hotel?.name],['Status',dealLabel(d)],['Bron',d.source==='provider_sync'?'Leverancier':'Partner'],['Actief',d.is_active?'Ja':'Nee'],['Prijs in beheer',money(d.price,d.currency)]])+'<p class="sm">Controleer de actuele prijs en beschikbaarheid in de deal.</p>'+btn('edit:'+d.id,'Openen en bewerken','primary')+dealActions(d));
 }
+// Keep test statistics separate from customer records, actions and exports.
+const testSlot='<div id="alertTests" role="status"><p class="sm sub">Testaanmeldingen ophalen…</p></div>';
+function testSummary({tests}){
+  const {total,active,pending,unsubscribed}=tests;
+  if(![total,active,pending,unsubscribed].every(n=>Number.isSafeInteger(n)&&n>=0)||active+pending+unsubscribed!==total)throw Error('counts');
+  if(!total)return '';
+  const status=total===1?(active?'Bevestigd':pending?'Nog niet bevestigd':'Afgemeld'):
+    active+' bevestigd · '+pending+' in afwachting · '+unsubscribed+' afgemeld';
+  return '<p class="sm note"><b>'+total+(total===1?' testaanmelding':' testaanmeldingen')+' · '+status+'</b><br>Testadressen tellen niet mee bij klanten en geven geen klantmelding.</p>';
+}
+async function showTests(slot,renew){
+  if(renew||!models.alertTests)models.alertTests=request('/weekend-alert-insights').then(testSummary)
+    .catch(()=>note('Testaanmeldingen tijdelijk niet beschikbaar. Tik op Vernieuw om opnieuw te proberen.',true));
+  const html=await models.alertTests;
+  if(slot.isConnected)slot.innerHTML=html;
+}
 function directory(){
   const m=page==='members', needle=query.toLocaleLowerCase('nl').replace(/^#/,'');
   const filtered=list.filter(d=>{
@@ -250,8 +267,8 @@ function directory(){
   });
   const result=filtered.slice((p-1)*25,p*25).map(d=>m?row('member:'+d.id,'mail',d.name||d.email,[d.name&&d.email,memberLabels[d.status],short(d.created)].filter(Boolean).join(' · '),'',d.status==='active'?'':'blue'):
     row('deal:'+d.id,'book',d.title||d.hotel_name||'Deal #'+d.id,'#'+d.id+' · '+dealLabel(d)+' · '+(d.source==='provider_sync'?'Leverancier':'Partner'),'',d.is_active?'':'orange')).join('');
-  return (m?btn('campaign','Campagne en export'):('<div class="duo">'+btn('import','Nuitée','smallaction','find')+(core.canReview(admin)?btn('newDeal','Nieuwe deal','smallaction','plus'):'')+'</div><p class="sm">Veeg naar links om te pauzeren of naar rechts om te beoordelen.</p>'))+search(query,m?'Naam, e-mail of plaats':'Hotel, titel of nummer')+tabs('mode',m?{all:'Alle',active:'Bevestigd',pending:'In afwachting',unsubscribed:'Afgemeld'}:{all:'Alle',active:'Actief',draft:'Concept',pending_approval:'Te beoordelen',other:'Overige'},mode)+
-    '<p class="sm">'+filtered.length+' van '+list.length+(m?' aanmeldingen':' deals in beheer')+'</p><div class="sub">'+group(result,'Geen resultaten gevonden.')+'</div>'+paged(p,Math.ceil(filtered.length/25));
+  return (m?testSlot+btn('campaign','Campagne en export'):('<div class="duo">'+btn('import','Nuitée','smallaction','find')+(core.canReview(admin)?btn('newDeal','Nieuwe deal','smallaction','plus'):'')+'</div><p class="sm">Veeg naar links om te pauzeren of naar rechts om te beoordelen.</p>'))+search(query,m?'Naam, e-mail of plaats':'Hotel, titel of nummer')+tabs('mode',m?{all:'Alle',active:'Bevestigd',pending:'In afwachting',unsubscribed:'Afgemeld'}:{all:'Alle',active:'Actief',draft:'Concept',pending_approval:'Te beoordelen',other:'Overige'},mode)+
+    '<p class="sm">'+filtered.length+' van '+list.length+(m?(list.length===1?' klantaanmelding':' klantaanmeldingen'):' deals in beheer')+'</p><div class="sub">'+group(result,'Geen resultaten gevonden.')+'</div>'+paged(p,Math.ceil(filtered.length/25));
 }
 function insights(rows){
   list=rows;
@@ -285,7 +302,11 @@ async function reload(fetchList=true){
     }
     if(page==='insights')body=insights(await pages('insights',generation,mode==='today'?1:mode==='month'?30:7));
     
-    if(seq===s){main.innerHTML=header()+body;if(page==='find'&&!query)main.querySelector('input')?.focus();}
+    if(seq===s){
+      main.innerHTML=header()+body;
+      if(page==='find'&&!query)main.querySelector('input')?.focus();
+      if(page==='members'||page==='campaign')showTests($('alertTests'),fetchList);
+    }
   }catch(e){
     if(s!==seq)return;
     if(e.status===401)return login('Log opnieuw in met je beheeraccount.');
@@ -548,7 +569,7 @@ async function suiteView(s,fetchList){
   models.contacts=contacts.filter(m=>m.status==='active'&&m.consent===true);
   const city={};for(const m of models.contacts){const key=m.city||'Alle plaatsen';city[key]=(city[key]||0)+1;}
   return pairs([['Wekelijkse verzending',r?r.enabled?'Aan':'Uit':'Beperkte rechten'],['Bevestigd met toestemming',models.contacts.length],['Nog te bevestigen',contacts.filter(m=>m.status==='pending').length],['Afgemeld',contacts.filter(m=>m.status==='unsubscribed').length],['Verzonden',contacts.reduce((a,m)=>a+Number(m.sent||0),0)],['Laatste verzending',short(Math.max(0,...contacts.map(m=>+m.last||0)))]])+
-   note('Elke donderdag om 09.00 UTC. Alleen bevestigde ontvangers met passend aanbod. Een pauze stopt volgende rondes, geen lopende verzending.')+
+   testSlot+note('Elke donderdag om 09.00 UTC. Alleen bevestigde ontvangers met passend aanbod. Een pauze stopt volgende rondes, geen lopende verzending.')+
    (r?.enabled?btn('pause','Campagne pauzeren'):r?.canResume?btn('resume','Campagne hervatten'):'')+btn('members','Aanmeldingen beheren')+(models.contacts.length?btn('export','Bevestigde adressen naar Excel'):'')+section('Voorkeursplaatsen',Object.keys(city).length?pairs(Object.entries(city)):note('Nog geen voorkeuren.'));
  }
  const tasks=page==='tasks';
