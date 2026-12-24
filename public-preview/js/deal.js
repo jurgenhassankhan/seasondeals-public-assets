@@ -56,6 +56,7 @@ function dealAmenityDetail(label, detail) {
   let gallery = [];
   let activePhoto = 0;
   let checkoutBusy = false;
+  let submittingAfterCheck = false;
   let dealLoading = false;
   let dealRetry;
   let renderedDeal = null;
@@ -246,15 +247,46 @@ function dealAmenityDetail(label, detail) {
 
   function renderLightbox(title) { return gallery.length ? `<div id="deal-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Fotogalerij"><button class="lightbox-close" type="button" aria-label="Sluiten">×</button><button class="lightbox-nav lightbox-prev" type="button" aria-label="Vorige foto">‹</button><img id="lightbox-image" src="${escapeAttribute(gallery[0])}" alt="${escapeAttribute(title)}"><button class="lightbox-nav lightbox-next" type="button" aria-label="Volgende foto">›</button><span id="lightbox-counter" class="lightbox-counter">1 / ${gallery.length}</span></div>` : ""; }
 
+  // The actual option is visible, not just present somewhere below the fold.
+  let stopStayView = () => {};
+  function observeStayView(node) {
+    stopStayView();
+    if (!node || typeof IntersectionObserver !== 'function' || funnelSent.has('page|options')) return;
+    let visible=false;
+    const report=()=>{
+      if (!visible || !node.isConnected || document.hidden) return;
+      if (trackFunnel('options','page')) stopStayView();
+    };
+    const observer=new IntersectionObserver(entries=>{
+      const last=entries[entries.length-1];
+      visible=last.isIntersecting && last.intersectionRatio>=0.5;
+      report();
+    },{threshold:0.5});
+    stopStayView=()=>{
+      observer.disconnect();
+      window.removeEventListener('seasondeals:consent',report);
+      document.removeEventListener('visibilitychange',report);
+    };
+    window.addEventListener('seasondeals:consent',report);
+    document.addEventListener('visibilitychange',report);
+    observer.observe(node);
+  }
   function bindDealEvents() {
+    stopStayView();
     bindDealRetry();
-    document.querySelectorAll("[data-photo]").forEach((button) => button.addEventListener("click", () => openPhoto(number(button.dataset.photo) || 0)));
+    document.querySelectorAll("[data-photo]").forEach((button) => button.addEventListener("click", event => {
+      openPhoto(number(button.dataset.photo) || 0);
+      if(event.isTrusted) trackFunnel('photo','page');
+    }));
     document.querySelector(".lightbox-close")?.addEventListener("click", closePhoto);
     document.querySelector(".lightbox-prev")?.addEventListener("click", () => movePhoto(-1));
     document.querySelector(".lightbox-next")?.addEventListener("click", () => movePhoto(1));
     document.getElementById("deal-lightbox")?.addEventListener("click", (event) => { if (event.target.id === "deal-lightbox") closePhoto(); });
     document.addEventListener("keydown", handleKeyboard);
     document.getElementById("booking-form")?.addEventListener("submit", startCheckout);
+    document.getElementById("sd-check-availability")?.addEventListener("click",event=>{
+      if(event.isTrusted && !checkoutBusy) trackFunnel('pay');
+    });
     document.getElementById("share-deal")?.addEventListener("click", shareDeal);
     document.getElementById("save-deal")?.addEventListener("click", () => showToast("Deze favorietenfunctie koppelen we later aan je account."));
   }
@@ -286,6 +318,7 @@ function dealAmenityDetail(label, detail) {
       if (supplier && rateRef && rateRef.checkin===checkin && rateRef.checkout===checkout && rateRef.guests===guests && rateRef.until>Date.now()) request.rate_ref=rateRef.id;
       rateRef=null;
       journeyRequest=request;
+      if (submittingAfterCheck) trackFunnel('autoCheckout',journey?.attempt_id);
       recordBookingJourney(journey,'started',request);
       let response = supplier ? await recoverSupplierCheckout(request) : await fetch(CONFIG.checkoutEndpoint, { method: "POST", mode: "cors", credentials: "omit", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(request) });
       failureStatus = response.status;
@@ -561,15 +594,17 @@ function dealAmenityDetail(label, detail) {
   const funnelSent=new Set();
   function trackFunnel(stage,attempt) {
     try {
-      const names={selected:'stay_selected',checking:'availability_check',available:'availability_available',unavailable:'availability_unavailable',unknown:'availability_unknown',started:'checkout_requested',redirect:'checkout_ready',cancelled:'checkout_review_cancelled',changed:'checkout_offer_changed',failed:'checkout_failed',pending:'checkout_pending'};
+      const names={photo:'deal_photo_open',options:'stay_options_view',pay:'payment_click',price:'price_change_shown',checkError:'availability_error',autoCheckout:'begin_checkout',selected:'stay_selected',checking:'availability_check',available:'availability_available',unavailable:'availability_unavailable',unknown:'availability_unknown',started:'checkout_requested',redirect:'checkout_ready',cancelled:'checkout_review_cancelled',changed:'checkout_offer_changed',failed:'checkout_failed',pending:'checkout_pending'};
       const consent=JSON.parse(localStorage.getItem('sd_cookie_consent_v1')||'null');
       if(!names[stage]||internalJourney()||consent?.version!==1||consent.analytics!==true||!Array.isArray(window.dataLayer))return;
       const key=attempt?attempt+'|'+stage:null;
-      if(key&&funnelSent.has(key))return;
+      if(key&&funnelSent.has(key))return true;
       if(key)funnelSent.add(key);
       // No dates, identifiers, guest details, request keys or checkout URLs leave here.
       // gtag commands require an Arguments object; arrays are interpreted as data-layer method calls.
-      (function tag(){window.dataLayer.push(arguments);})('event',names[stage],{send_to:'G-MZM1ZDERTF',page_location:location.origin+location.pathname,page_referrer:'',deal_id:Number(deal.id),item_id:'deal-'+Number(deal.id)});
+      (function tag(){window.dataLayer.push(arguments);})('event',names[stage],{send_to:'G-MZM1ZDERTF',page_location:location.origin+location.pathname,page_referrer:'',deal_id:Number(deal.id),item_id:'deal-'+Number(deal.id),
+        ...(stage==='autoCheckout'?{items:[{item_id:'deal-'+Number(deal.id),item_category:'Hotel',quantity:1}]}:{})});
+      return true;
     } catch (_) { /* Diagnostics must never interrupt a booking. */ }
   }
   function createBookingJourney() {
@@ -622,6 +657,8 @@ function dealAmenityDetail(label, detail) {
 
   async function initFreeCalendar(policy) {
     const fixedOptions=policy.mode==='fixed-options';
+    // Match the existing paid link only. Explicit deep links always win.
+    const campaignDates=fixedOptions ? promotedStays(Number(deal.id),window.location.search) : null;
     if(!validStayPolicy(policy,Number(deal.id)))return;
     const form=document.getElementById('booking-form'),card=form?.closest('.booking-card');
     if(!form||!card)return;
@@ -701,7 +738,7 @@ function dealAmenityDetail(label, detail) {
     }
     function quickOptions(){
       const now=Date.now();
-      if (policy.mode === 'fixed-options') return policy.options.map(option => {
+      if (policy.mode === 'fixed-options') return orderedStays(policy.options,campaignDates).map(option => {
         const row = cache.get([option.checkin,option.checkout,policy.guests].join('|'));
         const observed = row?.price_checked_at || row?.checked_at;
         const expires = Date.parse(option.checkin+'T00:00:00Z')+86400000;
@@ -716,7 +753,9 @@ function dealAmenityDetail(label, detail) {
       const signature=JSON.stringify(options.map(r=>[r.checkin,r.checkout,r.status,r.options[0],selected===r.checkin&&departure.value===r.checkout,checkoutBusy]));
       if(signature!==quickSignature){quickSignature=signature;quickList.innerHTML=options.map(r=>{const o=r.options[0],count=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000),active=selected===r.checkin&&departure.value===r.checkout;
         return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}><span><strong>${fixedOptions?periodLabel(r.checkin,r.checkout):dateLabel(r.checkin)+" – "+dateLabel(r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} personen</small>${(o?.local_fees||[]).map(f=>`<small>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</small>`).join('')}</span><span class="sd-quick-price"><strong>${o?escapeHtml(cash(o.price)):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken')}</strong><small>${o?((o.local_fees||[]).some(f=>f.amount>0)?'online':'totaal'):''}</small></span><span aria-hidden="true">${active?'✓':'→'}</span></button>`;
-      }).join('');}
+      }).join('');
+        if(fixedOptions) observeStayView(quickList.querySelector('[data-quick-arrival]'));
+      }
       if(options.length&&!fixedOptions)quickTimer=setTimeout(()=>{if(ui.isConnected)renderQuickStays();},Math.max(100,Math.min(...options.map(r=>(r.price_checked_at||r.checked_at)+600000-Date.now()))+25));
     }
     // SD-VIEW-20261215. Only prepare a read-only rate, never a prebook.
@@ -741,6 +780,7 @@ function dealAmenityDetail(label, detail) {
         : 'De verdeling tussen online en ter plaatse betalen is gewijzigd.';
       summary.after(notice);
       button.textContent='Akkoord en naar betalen →';
+      trackFunnel('price');
     }
     // SD-REUSE-20261215. Keep five seconds for transfer and the final hotel check.
     function reuseUntil(r) {
@@ -807,8 +847,7 @@ function dealAmenityDetail(label, detail) {
       const button=e.target.closest('[data-quick-arrival]');if(!button||button.disabled||checkoutBusy)return;
       const r=quickOptions().find(r=>r.checkin===button.dataset.quickArrival&&r.checkout===button.dataset.quickDeparture);
       if(!r){renderQuickStays();return;}
-      if (e.isTrusted) stopPreview();
-      trackFunnel('selected');
+      if (e.isTrusted) { stopPreview(); trackFunnel('selected'); }
       nights=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000);nightsInput.value=String(nights);start=r.checkin;startInput.value=start;
       selectDay(r.checkin);
       if (!fixedOptions) { check.click(); return; }
@@ -895,29 +934,32 @@ function dealAmenityDetail(label, detail) {
       renderStaySummary(o);
       check.hidden=false;check.disabled=false;check.textContent='Controleer prijs en beschikbaarheid';status.textContent='Controleer je keuze voor de actuele prijs en voorwaarden.';renderDays();
     }
-    days.addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(!b||b.disabled||checkoutBusy)return;trackFunnel('selected');selectDay(b.dataset.day);});
-    function changeDates(){
+    days.addEventListener('click',e=>{const b=e.target.closest('[data-day]');if(!b||b.disabled||checkoutBusy)return;if(e.isTrusted)trackFunnel('selected');selectDay(b.dataset.day);});
+    if(!fixedOptions) observeStayView(days);
+    function changeDates(event){
       if(checkoutBusy)return;stopRetry();retries=0;pendingDays.clear();generation++;loading=false;clearTimeout(debounce);clearQuote();selected='';selection.hidden=true;check.hidden=true;check.disabled=false;
       const a=arrival.value,b=departure.value;departure.min=validStayDay(a)?dateAdd(a,1):policy.start;
       if(validStayDay(a)&&a>=policy.start&&validStayDay(dateAdd(a,6))){start=a;startInput.value=a;renderDays();}
       if(!validStayDay(a)||a<policy.start||!validStayDay(b)||b<=a){status.textContent='Kies een incheckdatum en een uitcheckdatum die daarna ligt.';return;}
+      if(event?.isTrusted)trackFunnel('selected');
       nights=Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);nightsInput.value=String(nights);start=a;startInput.value=a;selectDay(a);debounce=setTimeout(loadWeek,450);
     }
-    function changeArrival(){
+    function changeArrival(event){
       if(checkoutBusy)return;
       const a=arrival.value;
       if(validStayDay(a)&&a>=policy.start){
         if(selected===a&&departure.value===dateAdd(a,nights))return;
         departure.value=dateAdd(a,nights);
       }
-      changeDates();
+      changeDates(event);
     }
-    function changeDeparture(){if(selected===arrival.value&&departure.value===dateAdd(selected,nights))return;changeDates();}
+    function changeDeparture(event){if(selected===arrival.value&&departure.value===dateAdd(selected,nights))return;changeDates(event);}
     for(const event of ['input','change']){arrival.addEventListener(event,changeArrival);departure.addEventListener(event,changeDeparture);}
-    check.addEventListener('click',async()=>{
+    check.addEventListener('click',async event=>{
       if(checkoutBusy||!selected)return;
       const updated=check.textContent==='Akkoord en naar betalen →';
       if (updated && performance.now()-priceVisibleAt<500) return;
+      if(event.isTrusted && fixedOptions && (updated || check.textContent==='Verder naar betalen →')) trackFunnel('pay');
       trackFunnel('checking');
       const displayedOption = fixedOptions ? entry(selected)?.options?.[0] : null;
       const continueToPayment = fixedOptions && validMottoOffer(displayedOption) && (updated || check.textContent === 'Verder naar betalen →');
@@ -959,11 +1001,15 @@ function dealAmenityDetail(label, detail) {
             book.scrollIntoView({block:'nearest',behavior:'instant'});
           } else {
             if (changes.length && !await reviewHotelNotes('',{terms:o,changes},displayedOption)) return;
-            if (id===quoteGeneration && r.valid_until>Date.now()) form.requestSubmit(book);
+            if (id===quoteGeneration && r.valid_until>Date.now()) {
+              // No click on the hidden submit button: Webflow's click handler won't see requestSubmit.
+              submittingAfterCheck=true;
+              try { form.requestSubmit(book); } finally { submittingAfterCheck=false; }
+            }
           }
         }
         expiry=setTimeout(()=>{if(id===quoteGeneration&&!checkoutBusy){clearQuote();check.hidden=false;check.disabled=false;result.textContent='Controleer de prijs opnieuw om verder te gaan.';}},Math.max(0,r.valid_until-Date.now()));
-      }catch(e){if(id===quoteGeneration){result.textContent=fixedOptions?'Probeer het over een moment opnieuw.':e.message;await showHotelAlternative(id);}}
+      }catch(e){if(id===quoteGeneration){trackFunnel('checkError');result.textContent=fixedOptions?'Probeer het over een moment opnieuw.':e.message;await showHotelAlternative(id);}}
       finally{if(id===quoteGeneration)check.disabled=fixedOptions&&entry(selected)?.status==='unavailable';}
     });
     form.addEventListener('submit',e=>{if(!chosen||chosen.checkin!==arrival.value||chosen.checkout!==departure.value||chosen.valid_until<=Date.now()){e.preventDefault();e.stopImmediatePropagation();clearQuote();check.hidden=false;result.textContent='Controleer eerst de actuele prijs voor je gekozen verblijf.';}},true);
@@ -1000,7 +1046,8 @@ function dealAmenityDetail(label, detail) {
       quick.querySelector('.sd-quick-intro').hidden=true;
       quick.querySelector(':scope > small').textContent='Bij het boeken controleren we de prijs en beschikbaarheid opnieuw.';
       arrival.readOnly=true;departure.readOnly=true;renderQuickStays();
-      const initial = initialFixedStay(quickOptions(), window.location.search);
+      const rows=quickOptions();
+      const initial = campaignDates ? promotedChoice(rows,campaignDates) : initialFixedStay(rows, window.location.search);
       const available = initial?.status==='available' ? initial : null;
       const firstOption = initial && Array.from(quickList.querySelectorAll('[data-quick-arrival]')).find(el=>
         el.dataset.quickArrival===initial.checkin && el.dataset.quickDeparture===initial.checkout);
@@ -1009,7 +1056,7 @@ function dealAmenityDetail(label, detail) {
         clearSelection();
         const notice=quick.querySelector('.sd-quick-intro');
         notice.hidden=false;
-        notice.textContent='Deze datumcombinatie is niet beschikbaar. Kies een ander verblijf.';
+        notice.textContent=campaignDates?'De geadverteerde datums zijn niet beschikbaar. Kies een ander verblijf.':'Deze datumcombinatie is niet beschikbaar. Kies een ander verblijf.';
       }
       // One look-up only after a sustained view of the selected weekend.
       if (available && validMottoOffer(available.options?.[0]) && typeof IntersectionObserver==='function'
@@ -1089,6 +1136,25 @@ function dealAmenityDetail(label, detail) {
       finally {if(id===generation)button.disabled=false;}
     });
   }
+  function promotedStays(id,query) {
+    if(id!==229) return null;
+    const q=new URLSearchParams(query);
+    if(q.has('checkin') || q.has('checkout')) return null;
+    for(const [key,value] of Object.entries({utm_source:'meta',utm_medium:'paid_social',utm_campaign:'hotel_zilt_jan2027'})){
+      if(q.getAll(key).length!==1 || q.get(key)!==value) return null;
+    }
+    return ['2027-01-09/2027-01-10','2027-01-22/2027-01-23'];
+  }
+  function orderedStays(options,dates) {
+    if(!dates) return options;
+    const rank=o=>{const i=dates.indexOf(o.checkin+'/'+o.checkout);return i<0?dates.length:i;};
+    return options.slice().sort((a,b)=>rank(a)-rank(b));
+  }
+  function promotedChoice(rows,dates) {
+    const choices=rows.filter(o=>dates.includes(o.checkin+'/'+o.checkout) && Date.parse(o.checkin+'T00:00:00Z')+86400000>Date.now());
+    return choices.find(o=>o.status==='available') || choices.find(o=>o.status!=='unavailable');
+  }
+
   function initialFixedStay(rows, query) {
     const params = new URLSearchParams(query);
     if (!params.has('checkin') && !params.has('checkout')) return rows.find(row=>row.status==='available') || rows.find(row=>row.status!=='unavailable');
