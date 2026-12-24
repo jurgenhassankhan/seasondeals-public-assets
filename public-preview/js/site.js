@@ -32,6 +32,7 @@
   let previewUntil = 0;
   let lastSavedAt = 0;
 
+  const weekendCatalog=grid?setupWeekendtip():()=>{};
   initTechnicalSeo();
   bindNavigation();
   bindPreviewControls();
@@ -320,6 +321,260 @@
     } catch { /* The live listing also works when storage is unavailable. */ }
   }
 
+// SD-WEEKENDTIP-20261224. Public reads never carry an admin token.
+function weekendData() {
+  const base='https://xgrq-dkge-tace.n7e.xano.io/api:seasondeals-public';
+  async function read(path,body) {
+    const response=await fetch(base+path,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000),
+      ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+    if(!response.ok)throw Error('Geen gegevens ontvangen.');
+    return response.json();
+  }
+  const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Amsterdam'});
+  const validDay=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const nights=t=>(Date.parse(t.checkout)-Date.parse(t.checkin))/86400000;
+  const same=(a,b)=>a.checkin===b.checkin&&a.checkout===b.checkout;
+  const money=n=>'€'+n.toLocaleString('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2});
+  function stays(d) {
+    const p=d?.stay_policy;
+    if(d?.source!=='provider_sync'||d.status!=='active'||d.is_active===false||d.deleted_at||
+       !p?.enabled||p.mode!=='fixed-options'||p.guests!==2||!Array.isArray(p.options))return [];
+    const now=today();
+    return p.options.filter(o=>validDay(o?.checkin)&&validDay(o.checkout)&&o.checkin>=now&&nights(o)>0)
+      .sort((a,b)=>a.checkin.localeCompare(b.checkin)||a.checkout.localeCompare(b.checkout));
+  }
+  function photos(d) {
+    return (Array.isArray(d.images)?d.images:[]).slice(0,5).map((src,i)=>({src,i}))
+      .filter(p=>typeof p.src==='string'&&/^https:\/\/static\.cupid\.travel\/[a-z0-9._/-]+$/i.test(p.src));
+  }
+  function dates(t) {
+    const a=new Date(t.checkin), b=new Date(t.checkout), day=(d,opt)=>d.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',timeZone:'UTC',...opt}).replace(/\./g,'');
+    const start=day(a,t.checkin.slice(0,7)===t.checkout.slice(0,7)?{}:{month:'short',...(t.checkin.slice(0,4)!==t.checkout.slice(0,4)?{year:'numeric'}:{})});
+    return start[0].toUpperCase()+start.slice(1)+' – '+day(b,{month:'long',year:'numeric'});
+  }
+  async function quote(t) {
+    const r=await read('/supplier/production/stay-options',{deal_id:t.deal_id,stay:{checkin:t.checkin,checkout:t.checkout,guests:2,calendar:true}});
+    const now=Date.now(),o=r?.options?.[0],checked=r?.price_checked_at??r?.checked_at;
+    if(r?.status!=='available'||r.deal_id!==t.deal_id||!same(r,t)||r.nights!==nights(t)||r.guests!==2||
+       r.currency!=='EUR'||r.can_book!==false||!Number.isFinite(r.valid_until)||!Number.isFinite(r.checked_at)||
+       !Number.isFinite(checked)||checked>now+5000||checked<now-300000||r.checked_at>now+5000||
+       r.valid_until<=now+1000||r.valid_until<=r.checked_at||r.valid_until-r.checked_at>60000||
+       !Array.isArray(r.options)||!Number.isFinite(o?.price)||o.price<=0||
+       ![o.board,o.cancellation,o.room].every(s=>typeof s==='string'&&s.trim())||
+       !Array.isArray(o.local_fees)||o.local_fees.some(f=>f?.currency!=='EUR'||!Number.isFinite(f.amount)||f.amount<0))return null;
+    const local=o.local_fees.reduce((sum,f)=>sum+Math.round(f.amount*100),0)/100;
+    return {price:o.price,local,board:o.board,cancellation:o.cancellation,until:Math.min(r.valid_until,checked+300000)};
+  }
+  return {read,stays,same,dates,money,quote,photos,nights};
+}
+
+function setupWeekendtip(){
+  const target=document.querySelector('#deals .section-heading'),bar=document.querySelector('.announcement');
+  if(!target||location.pathname!=='/')return ()=>{};
+  const api=weekendData(), css=document.createElement('style');
+  css.textContent=`#deals.has-weekendtip{padding-top:38px}
+#weekendtip{--orange:#f8660b;margin:0 auto 54px;border-radius:22px;display:grid;grid-template-columns:53fr 47fr;overflow:hidden;background:white;box-shadow:0 12px 40px #04282110,0 0 0 1px #04282108;color:var(--green);font:500 14px/1.5 var(--sans);scroll-margin-top:24px}
+#weekendtip svg{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;flex-shrink:0}
+.wt-gallery{isolation:isolate;position:relative;overflow:hidden;background:#d6c6b7;touch-action:pan-y}
+.wt-gallery img{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;will-change:opacity,transform;opacity:0}
+.wt-gallery img:first-child{opacity:1}.wt-gallery img:nth-child(2){object-position:50% 45%}
+.wt-gallery:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(0deg,#0219108c,transparent 24%);z-index:3}
+.wt-tag{position:absolute;z-index:4;left:24px;top:24px;display:flex;align-items:center;gap:8px;padding:10px 16px 10px 13px;background:#fffdf9;border-radius:40px;font-weight:800;font-size:13px;letter-spacing:-.02em;box-shadow:0 4px 14px #22160014}
+#weekendtip .wt-tag svg{color:var(--orange);width:22px;height:22px;stroke-width:2.1}
+.wt-controls{position:absolute;z-index:4;bottom:20px;left:26px;right:22px;display:flex;align-items:center;justify-content:space-between}
+.wt-bars,.wt-round{display:flex;gap:6px;align-items:center}.wt-controls button{border:0;background:none;color:white;cursor:pointer;padding:0;display:grid;place-items:center}
+.wt-bars button{height:40px;width:42px;position:relative}.wt-bars button:before,.wt-bars span{position:absolute;left:0;content:"";background:#ffffff6b;width:100%;height:3px;border-radius:4px;overflow:hidden}.wt-bars span{background:white;transform-origin:left}
+.wt-round button{border:1px solid #ffffff80;border-radius:50%;height:38px;width:38px;background:#1024204d;transition:.2s}
+.wt-round button:hover{background:#042821bd}#weekendtip #wt-pause svg{height:17px;width:17px}
+.wt-body{padding:clamp(25px,2.7vw,39px) clamp(28px,3.15vw,46px) 30px}
+.wt-place,.wt-place>span,.wt-place strong,.wt-hotel,.wt-line,.wt-order,.wt-amount{display:flex;align-items:center}
+.wt-place,.wt-order{justify-content:space-between}
+.wt-place>span{gap:7px;letter-spacing:1.7px;font-size:11px;font-weight:800;text-transform:uppercase}
+#weekendtip .wt-place>span svg{width:17px;height:17px;color:var(--orange);stroke-width:2.3}
+.wt-place strong{gap:5px;font-weight:750;background:var(--green);color:white;line-height:1;border-radius:9px;padding:8px 11px;font-size:14px}
+#weekendtip .wt-place strong svg{color:#ffab65;fill:currentColor;width:14px;height:14px}
+#weekendtip h2{color:var(--green);font:700 clamp(38px,3.7vw,54px)/.99 var(--serif);letter-spacing:-.034em;margin:12px 0 14px}
+.wt-hotel{font-size:17px;font-weight:750;letter-spacing:-.02em;gap:9px;margin-bottom:16px}
+.wt-hotel span{color:var(--orange);font:14px Arial,sans-serif;letter-spacing:1px}
+.wt-line{gap:11px;margin:9px 0;color:#354f47;line-height:1.5;font-size:14px}
+#weekendtip .wt-line svg{color:#1e6858;width:18px;height:18px;stroke-width:1.85}
+.wt-line i{border-radius:100%;width:3px;height:3px;background:#72847e}
+.wt-order{gap:14px;margin-top:24px;padding-top:21px;border-top:1px solid #e8e4dd}
+.wt-label{font-size:12px;color:#496059;font-weight:600}
+.wt-amount{color:var(--green);font-size:clamp(32px,3vw,44px);font-weight:800;letter-spacing:-.052em;line-height:1.16;gap:11px;align-items:baseline;margin-top:3px;white-space:nowrap}
+.wt-amount span{font-size:13px;font-weight:500;letter-spacing:0;color:#53645f}
+#weekendtip #wt-deal{height:54px;font-size:14px;padding:0 22px;gap:16px;border-radius:12px;box-shadow:0 7px 16px #f8660b22;white-space:nowrap}
+.wt-note{font-size:11px;color:#65746f;margin-top:7px}
+@media(min-width:861px) and (max-width:1120px){#weekendtip{grid-template-columns:47fr 53fr}.wt-body{padding:23px}.wt-amount span{font-size:11px}#weekendtip #wt-deal{padding:0 13px;gap:8px;font-size:12px}.wt-amount{gap:6px;font-size:30px}}
+@media(max-width:860px){#weekendtip{display:block;border-radius:18px;margin-bottom:36px}.wt-gallery{height:clamp(215px,61vw,360px)}#deals.has-weekendtip{padding-top:24px}.wt-body{padding:22px}.wt-tag{top:16px;left:16px;font-size:12px;padding:8px 13px 8px 11px}.wt-controls{bottom:11px;left:17px;right:14px}.wt-bars button{width:26px}.wt-round button{width:34px;height:34px}.wt-place>span{font-size:10px;letter-spacing:1.4px}.wt-place strong{font-size:13px;padding:7px 10px}.wt-hotel{font-size:16px;margin-bottom:13px}.wt-line{gap:8px;font-size:13px}.wt-order{margin-top:17px;padding-top:15px}}
+@media(max-width:560px){#deals.has-weekendtip{padding-left:16px;padding-right:16px}.wt-body{padding:18px 19px 21px}#weekendtip h2{font-size:clamp(27px,8.85vw,42px);margin:10px 0 11px;line-height:1}.wt-line{margin:8px 0;font-size:clamp(11px,3.14vw,14px)}.wt-gallery{height:clamp(188px,55vw,290px)}.wt-order{display:block}.wt-amount{font-size:35px;justify-content:space-between;margin-top:0}.wt-amount span{font-size:13px}.wt-note{font-size:10.5px;margin-top:11px;text-align:center}#weekendtip #wt-deal{width:100%;height:49px;margin-top:13px}.wt-label{font-size:11px}#weekendtip .wt-line svg{width:16px;height:16px}.wt-hotel span{font-size:12px}.wt-place>span{font-size:9.5px}}
+@media(max-width:355px){.wt-body{padding:16px 13px}.wt-controls{left:12px;right:10px}.wt-line{gap:5px}.wt-bars button{width:20px}.wt-line i{display:none}}
+.announcement a.wt-short{display:flex!important;align-items:center;gap:6px;color:#ffb484;font-size:12px;line-height:20px;letter-spacing:0;font-weight:700;white-space:nowrap}
+.wt-short svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(min-width:781px){.announcement a.wt-short{border-left:1px solid #ffffff36;padding-left:23px}}
+@media(max-width:780px){.announcement a.wt-short{margin-left:auto}.announcement.has-weekendtip{gap:6px}}
+@media(min-width:561px){#weekendtip #wt-deal{letter-spacing:.065em;font-size:13px;padding:0 20px;gap:13px}}
+@media(min-width:861px) and (max-width:1220px){#weekendtip #wt-deal{padding:0 12px;gap:9px;font-size:12px}.wt-amount{gap:7px}.wt-amount span{font-size:12px}}
+#deals.has-weekendtip #sd-roessle{margin-top:20px}
+#weekendtip h2{overflow-wrap:anywhere}#weekendtip .wt-order,#weekendtip .wt-hotel{flex-wrap:wrap}#weekendtip .wt-line{flex-wrap:wrap}#weekendtip #wt-deal{text-decoration:none}#weekendtip .wt-body{min-width:0}#weekendtip .wt-amount{flex-wrap:wrap}#weekendtip .wt-line i{flex-shrink:0}`;
+  const shortcut=document.createElement('a');
+  shortcut.className='wt-short';shortcut.href='#weekendtip';
+  shortcut.innerHTML='Weekendtip <svg viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6"/></svg>';
+  let root,dispose,signature,shown,expiry=0,timer,deadline,busy=false,list=null,first=true;
+  const clear=()=>{
+    clearTimeout(deadline);dispose?.();dispose=null;root?.remove();shortcut.remove();css.remove();
+    target.parentElement.classList.remove('has-weekendtip');bar?.classList.remove('has-weekendtip');
+    root=null;signature=null;shown=null;expiry=0;
+  };
+  function animate(gallery,photos){
+    const pause=gallery.querySelector('#wt-pause'),bars=[...gallery.querySelectorAll('.wt-bars span')],sun=gallery.querySelector('.wt-tag svg');
+    if(photos.length<2){gallery.querySelector('.wt-controls').remove();return;}
+    const motion=matchMedia('(prefers-reduced-motion: reduce)'),count=photos.length;
+    let elapsed=1050,prev=0,paused=motion.matches,inView=false,down=null,raf;
+    const clamp=x=>Math.min(1,Math.max(0,x)),smooth=x=>x*x*(3-2*x);
+    function draw(){
+      const t=elapsed/1000%(4*count),i=Math.floor(t/4),u=t%4,fade=smooth(clamp(u/.92));
+      photos.forEach((img,k)=>{
+        const age=(t-4*k+4*count)%(4*count),active=i===k,old=age>=4&&age<5;
+        img.style.zIndex=active?2:1;
+        img.style.opacity=active?fade:old?1:0;
+        const progress=clamp(age/5);
+        img.style.transform='scale('+(k===1?1.09-.085*progress:1+.095*progress)+')';
+        bars[k].style.transform='scaleX('+(active?u/4:k<i?1:0)+')';
+      });
+      sun.style.transform='scale('+(1+.1*Math.sin(t*Math.PI/2))+') translateY('+(-1.3*Math.sin(t*Math.PI/2))+'px)';
+    }
+    function frame(now){elapsed+=Math.min(60,now-prev);prev=now;draw();raf=requestAnimationFrame(frame);}
+    function sync(){
+      cancelAnimationFrame(raf);prev=performance.now();
+      if(inView&&!paused&&!document.hidden)raf=requestAnimationFrame(frame);
+      pause.setAttribute('aria-label',paused?'Afspelen':'Pauzeren');
+      pause.innerHTML='<svg viewBox="0 0 24 24">'+(paused?'<path fill="currentColor" d="M7 5 19 12 7 19Z"/>':'<path d="M9 6v12m6-12v12" stroke-width="3.2"/>')+'</svg>';
+    }
+    function go(d){elapsed=((Math.floor(elapsed/4000)+d+count)%count)*4000+960;draw();}
+    pause.onclick=()=>{paused=!paused;sync();};
+    gallery.querySelector('#wt-prev').onclick=()=>go(-1);
+    gallery.querySelector('#wt-next').onclick=()=>go(1);
+    bars.forEach((e,i)=>e.parentNode.onclick=()=>go(i-Math.floor(elapsed/4000)%count));
+    gallery.onpointerdown=e=>{down=e.clientX;};
+    gallery.onpointerup=e=>{if(down!==null&&Math.abs(e.clientX-down)>38)go(e.clientX<down?1:-1);down=null;};
+    gallery.onpointercancel=()=>{down=null;};
+    const observer=new IntersectionObserver(e=>{inView=e[0].isIntersecting;sync();},{threshold:.22});
+    const change=()=>{paused=motion.matches;sync();};
+    observer.observe(gallery);motion.addEventListener('change',change);document.addEventListener('visibilitychange',sync);
+    draw();sync();
+    return ()=>{observer.disconnect();cancelAnimationFrame(raf);motion.removeEventListener('change',change);document.removeEventListener('visibilitychange',sync);};
+  }
+  function show(t,d,q){
+    const name=d.hotel_name||d.title, zilt=d.id===229,city=displayCity(d.city);
+    const images=api.photos(d).sort((a,b)=>Number(b.i===t.photo)-Number(a.i===t.photo)).slice(0,zilt?2:3);
+    if(!images.length)return clear();
+    if(zilt)images.push({src:'https://images.unsplash.com/photo-1783179658994-710878cec3c4?w=1400&q=85&fit=crop&fm=jpg',alt:'Avond aan de Westerschelde in Zeeland'});
+    const key=JSON.stringify([t,images,name,city,d.review_score,d.star_rating,d.seo_url]);
+    if(key!==signature){
+      clear();
+      const template=document.createElement('template');
+      template.innerHTML=`<article aria-label="Weekendtip van SeasonDeals" id="weekendtip">
+<div aria-label="Foto’s" class="wt-gallery" role="region">
+
+
+
+<div class="wt-tag"><svg viewbox="0 0 24 24"><g class="wt-rays"><path d="M12 2v3M5 5l2.2 2.2M2 12h3M19 12h3M16.8 7.2 19 5"></path></g><path d="M6.5 16a5.9 5.9 0 0 1 11 0M2 16h20M6 20h12"></path></svg>Weekendtip</div>
+<div class="wt-controls"><div class="wt-bars"></div><div class="wt-round"><button aria-label="Vorige foto" id="wt-prev"><svg viewbox="0 0 24 24"><path d="m15 6-6 6 6 6"></path></svg></button><button aria-label="Pauzeren" id="wt-pause"><svg viewbox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3.2"></path></svg></button><button aria-label="Volgende foto" id="wt-next"><svg viewbox="0 0 24 24"><path d="m9 6 6 6-6 6"></path></svg></button></div></div>
+</div>
+<div class="wt-body">
+<div class="wt-place"><span><svg viewbox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.7"></circle></svg></span><strong><svg viewbox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1Z"></path></svg></strong></div>
+<h2></h2>
+<div class="wt-hotel"><span></span></div>
+<div class="wt-line"><svg viewbox="0 0 24 24"><rect height="16" rx="3" width="18" x="3" y="5"></rect><path d="M7.5 3v4m9-4v4M3 10h18m-13 5h2"></path></svg></div>
+<div class="wt-line"><svg viewbox="0 0 24 24"><path d="M3 8h13v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zm13 1h2a3.3 3.3 0 0 1 0 6.6h-2M2 22h17M6 2v2m4-2v2m4-2v2"></path></svg>Ontbijt voor twee inbegrepen</div>
+<div class="wt-line"><svg viewbox="0 0 24 24"><circle cx="12" cy="12" r="9.3"></circle><path d="m7.8 12 3 3 5.8-6.1"></path></svg></div>
+<div class="wt-order"><div><div class="wt-label">Online voor 2 personen</div><div class="wt-amount"></div></div><a class="button button-primary" id="wt-deal">Bekijk deze deal <svg viewbox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"></path></svg></a></div>
+<div class="wt-note"></div>
+</div>
+</article>
+`;
+      root=template.content.firstElementChild;
+      const el=s=>root.querySelector(s), gallery=el('.wt-gallery');
+      gallery.setAttribute('aria-label','Foto’s van '+name+(zilt?' en de Zeeuwse kust':''));
+      const photos=images.map(({src,alt},i)=>{
+        const img=new Image();img.alt=alt||name+' · foto '+(i+1);img.referrerPolicy='no-referrer';
+        img.onerror=()=>{img.onerror=null;const other=images.find(x=>x.src!==src);if(other)img.src=other.src;};
+        img.src=src;
+        const b=document.createElement('button');b.setAttribute('aria-label',img.alt);b.append(document.createElement('span'));el('.wt-bars').append(b);
+        return img;
+      });
+      gallery.prepend(...photos);
+      el('.wt-place>span').append(zilt?'Vlissingen, Zeeland':city);
+      const score=Number(d.review_score),stars=Number(d.star_rating);
+      if(score>0&&score<=10){
+        const label=score.toFixed(1).replace('.',',');
+        el('.wt-place strong').append(label);el('.wt-place strong').setAttribute('aria-label','Beoordeling '+label);
+      }else el('.wt-place strong').remove();
+      el('h2').textContent=t.headline;
+      if(t.headline==='Samen uitwaaien aan de Zeeuwse kust?')el('h2').replaceChildren('Samen uitwaaien aan',document.createElement('br'),'de Zeeuwse kust?');
+      el('.wt-hotel').prepend(name+' ');
+      if(Number.isInteger(stars)&&stars>0&&stars<=5){
+        el('.wt-hotel span').textContent='★'.repeat(stars);el('.wt-hotel span').setAttribute('aria-label',stars+' sterren');
+      }else el('.wt-hotel span').remove();
+      const n=api.nights(t);
+      el('.wt-line').append(api.dates(t),document.createElement('i'),n+(n===1?' nacht':' nachten'));
+      const path=/^\/deals\/[a-z0-9-]+$/.test(d.seo_url)?d.seo_url:'/dea?id='+d.id;
+      el('#wt-deal').href=path+(path.includes('?')?'&':'?')+new URLSearchParams({checkin:t.checkin,checkout:t.checkout});
+      document.head.append(css);target.before(root);bar?.append(shortcut);
+      target.parentElement.classList.add('has-weekendtip');bar?.classList.add('has-weekendtip');
+      dispose=animate(gallery,photos);signature=key;shown=JSON.stringify(t);
+      if(first&&location.hash==='#weekendtip')root.scrollIntoView({block:'center'});
+      first=false;
+    }
+    const [,meal,policy]=root.querySelectorAll('.wt-line');
+    const included=/^(breakfast included|bed (and|&) breakfast|ontbijt inbegrepen)$/i.test(q.board.trim());
+    meal.hidden=!included;meal.style.display=included?'':'none';
+    const match=q.cancellation.match(/^Bij annulering vóór (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) \(GMT\) krijg je het volledige betaalde bedrag terug/);
+    const until=match?Date.parse(match[1]+'T'+match[2]+'Z'):0;
+    let label=/^(niet[- ]restitueerbaar|non[- ]refundable)/i.test(q.cancellation)?'Niet-restitueerbaar':'Bekijk de annuleringsvoorwaarden bij de deal';
+    if(until> Date.now()+60000){
+      const date=new Date(until), zone={timeZone:'Europe/Amsterdam'};
+      label='Gratis annuleren tot '+date.toLocaleDateString('nl-NL',{...zone,day:'numeric',month:'long'})+', '+date.toLocaleTimeString('nl-NL',{...zone,hour:'2-digit',minute:'2-digit'}).replace(':','.')+' uur';
+    }
+    policy.replaceChildren(policy.querySelector('svg'),label);
+    const pp=document.createElement('span');pp.textContent=api.money(Math.round(q.price*50)/100)+' p.p.';
+    root.querySelector('.wt-amount').replaceChildren(api.money(q.price),pp);
+    root.querySelector('.wt-note').textContent=q.local>0?'Ter plaatse '+api.money(q.local)+' · Totaal voor twee '+api.money(q.price+q.local):'Eventuele lokale kosten betaal je bij het hotel.';
+    expiry=q.until;
+    clearTimeout(deadline);deadline=setTimeout(clear,Math.max(0,expiry-Date.now()));
+  }
+  const browsing=()=>currentPage===1&&!locationQuery&&!searchStay&&activeFilter==='all';
+  async function update(){
+    if(busy||document.hidden||!list||!browsing())return;
+    clearTimeout(timer);busy=true;
+    const current=list;
+    try{
+      const t=await api.read('/weekendtip');
+      const d=current.find(x=>x.id===t?.deal_id);
+      if(t?.enabled!==true||typeof t.headline!=='string'||!t.headline.trim()||!api.stays(d).some(o=>api.same(o,t)))return clear();
+      if(root&&shown!==JSON.stringify(t))clear();
+      const q=await api.quote(t);
+      if(!q||!browsing()||current!==list||!list||q.until<=Date.now())return clear();
+      show(t,d,q);
+    }catch{clear();}
+    finally{
+      busy=false;
+      if(list&&browsing()&&!document.hidden)timer=setTimeout(update,current!==list?0:expiry?Math.max(10000,expiry-Date.now()-9000):60000);
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(expiry<=Date.now())clear();
+    if(!document.hidden&&Date.now()-lastCatalogFetch<catalogRefreshInterval&&(!expiry||expiry-Date.now()<12000))update();
+  });
+  return items=>{
+    const changed=items!==undefined;
+    if(changed)list=items;
+    if(!list||!browsing()){clearTimeout(timer);clear();}
+    else if(changed||!root)update();
+  };
+}
+
   async function loadDeals() {
     if (dealsLoading) return;
     clearTimeout(dealsTimer);
@@ -331,6 +586,7 @@
       if (!response.ok) throw new Error(`Xano gaf status ${response.status}.`);
       const data = await response.json();
       deals = resolveDeals(data).filter(isPublicDeal);
+      weekendCatalog(deals);
       // Timestamps alone must not rebuild cards or steal keyboard focus.
       const snapshot = JSON.stringify(deals, (key,value) => /^(availability_checked_at|availability_valid_until|updated_at|last_synced_at)$/.test(key) ? undefined : value);
       previewUntil = 0;
@@ -341,6 +597,7 @@
         dealsSnapshot = snapshot;
       }
     } catch (error) {
+      weekendCatalog(null);
       console.error("SeasonDeals public deals failed:", error);
       if (previewUntil && Date.now() < previewUntil) {
         setMessage("Je ziet het laatst geladen aanbod. We controleren de actuele deals opnieuw.", "info");
@@ -394,6 +651,7 @@
     grid.innerHTML = "";
     const pageCount = Math.ceil(filtered.length / DEALS_PER_PAGE);
     currentPage = Math.max(1, Math.min(currentPage, pageCount));
+    weekendCatalog();
     renderPagination(pageCount);
     if (!filtered.length) {
       setMessage(deals.length ? "Geen deals gevonden voor deze selectie. Kies andere datums of wis de datums om meer deals te bekijken." : "Er staan momenteel geen actieve deals online.", "empty");

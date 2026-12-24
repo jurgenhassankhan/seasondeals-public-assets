@@ -28,7 +28,7 @@ const icons={paid:'pay',confirmed:'ok',problem:'warn',cancelled:'close',signup:'
 const colors={paid:'',confirmed:'',problem:'red',cancelled:'red',signup:'blue',idle:'orange'};
 const kinds=Object.keys(titles).filter(k=>k!=='idle');
 const memberLabels={active:'Bevestigd',pending:'Nog niet bevestigd',unsubscribed:'Afgemeld'};
-const labels={home:'Vandaag',book:'Boekingen',bell:'Meldingen',manage:'Beheer',members:'Weekendalert',deals:'Deals',insights:'Boekingsinzichten',errors:'Foutmeldingen',find:'Zoeken',partners:'Partners',cash:'Financiën',tasks:'Actieoverzicht',vouchers:'Vouchers',margins:'Marges',payouts:'Uitbetalingen',campaign:'Weekendalert',journey:'Boekingsverloop'};
+const labels={tip:'Weekendtip',home:'Vandaag',book:'Boekingen',bell:'Meldingen',manage:'Beheer',members:'Weekendalert',deals:'Deals',insights:'Boekingsinzichten',errors:'Foutmeldingen',find:'Zoeken',partners:'Partners',cash:'Financiën',tasks:'Actieoverzicht',vouchers:'Vouchers',margins:'Marges',payouts:'Uitbetalingen',campaign:'Weekendalert',journey:'Boekingsverloop'};
 const main=$('main'),nav=$('nav'),sheet=$('sheet'),audio=$('sound'),zone='Europe/Amsterdam';
 const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const iphone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -172,10 +172,129 @@ function go(target){
   if(!admin||!Object.hasOwn(labels,target))return;resetSuite();
   hide();page=target;query='';p=1;mode='all';list=[];navBar();reload(true);
 }
+// SD-WEEKENDTIP-20261224. Public reads never carry an admin token.
+function weekendData() {
+  const base='https://xgrq-dkge-tace.n7e.xano.io/api:seasondeals-public';
+  async function read(path,body) {
+    const response=await fetch(base+path,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000),
+      ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+    if(!response.ok)throw Error('Geen gegevens ontvangen.');
+    return response.json();
+  }
+  const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Amsterdam'});
+  const validDay=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const nights=t=>(Date.parse(t.checkout)-Date.parse(t.checkin))/86400000;
+  const same=(a,b)=>a.checkin===b.checkin&&a.checkout===b.checkout;
+  const money=n=>'€'+n.toLocaleString('nl-NL',{minimumFractionDigits:2,maximumFractionDigits:2});
+  function stays(d) {
+    const p=d?.stay_policy;
+    if(d?.source!=='provider_sync'||d.status!=='active'||d.is_active===false||d.deleted_at||
+       !p?.enabled||p.mode!=='fixed-options'||p.guests!==2||!Array.isArray(p.options))return [];
+    const now=today();
+    return p.options.filter(o=>validDay(o?.checkin)&&validDay(o.checkout)&&o.checkin>=now&&nights(o)>0)
+      .sort((a,b)=>a.checkin.localeCompare(b.checkin)||a.checkout.localeCompare(b.checkout));
+  }
+  function photos(d) {
+    return (Array.isArray(d.images)?d.images:[]).slice(0,5).map((src,i)=>({src,i}))
+      .filter(p=>typeof p.src==='string'&&/^https:\/\/static\.cupid\.travel\/[a-z0-9._/-]+$/i.test(p.src));
+  }
+  function dates(t) {
+    const a=new Date(t.checkin), b=new Date(t.checkout), day=(d,opt)=>d.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',timeZone:'UTC',...opt}).replace(/\./g,'');
+    const start=day(a,t.checkin.slice(0,7)===t.checkout.slice(0,7)?{}:{month:'short',...(t.checkin.slice(0,4)!==t.checkout.slice(0,4)?{year:'numeric'}:{})});
+    return start[0].toUpperCase()+start.slice(1)+' – '+day(b,{month:'long',year:'numeric'});
+  }
+  async function quote(t) {
+    const r=await read('/supplier/production/stay-options',{deal_id:t.deal_id,stay:{checkin:t.checkin,checkout:t.checkout,guests:2,calendar:true}});
+    const now=Date.now(),o=r?.options?.[0],checked=r?.price_checked_at??r?.checked_at;
+    if(r?.status!=='available'||r.deal_id!==t.deal_id||!same(r,t)||r.nights!==nights(t)||r.guests!==2||
+       r.currency!=='EUR'||r.can_book!==false||!Number.isFinite(r.valid_until)||!Number.isFinite(r.checked_at)||
+       !Number.isFinite(checked)||checked>now+5000||checked<now-300000||r.checked_at>now+5000||
+       r.valid_until<=now+1000||r.valid_until<=r.checked_at||r.valid_until-r.checked_at>60000||
+       !Array.isArray(r.options)||!Number.isFinite(o?.price)||o.price<=0||
+       ![o.board,o.cancellation,o.room].every(s=>typeof s==='string'&&s.trim())||
+       !Array.isArray(o.local_fees)||o.local_fees.some(f=>f?.currency!=='EUR'||!Number.isFinite(f.amount)||f.amount<0))return null;
+    const local=o.local_fees.reduce((sum,f)=>sum+Math.round(f.amount*100),0)/100;
+    return {price:o.price,local,board:o.board,cancellation:o.cancellation,until:Math.min(r.valid_until,checked+300000)};
+  }
+  return {read,stays,same,dates,money,quote,photos,nights};
+}
+
+async function weekendEditor(s){
+  if(!core.canReview(admin))throw Error('Beheerrechten vereist.');
+  const api=weekendData(),active=()=>seq===s&&page==='tip'&&core.canReview(admin);
+  const [stored,items]=await Promise.all([api.read('/weekendtip'),api.read('/deals').catch(()=>[])]);
+  if(!active())return;
+  const title=d=>(d.city||'')+' · '+(d.hotel_name||d.title);
+  const deals=(Array.isArray(items)?items:items?.items||[]).filter(d=>api.stays(d).length&&api.photos(d).length).sort((a,b)=>title(a).localeCompare(title(b),'nl'));
+  const current=deals.find(d=>d.id===stored.deal_id);
+  const existing=current&&api.stays(current).some(o=>api.same(o,stored));
+  main.innerHTML=header()+note(stored.enabled?(existing?'Ingeschakeld · '+title(current)+' · '+api.dates(stored):'Ingeschakeld, maar het opgeslagen verblijf is niet gevonden. Kies een nieuw verblijf of zet de tip uit.'):'Uitgeschakeld. Kies een verblijf om de tip weer te tonen.')+
+    '<div id="tipEditor"><label>Hotel<select id="tipHotel"></select></label><label>Verblijf voor twee<select id="tipStay"></select></label>'+
+    '<label>Kop op de homepage<input id="tipTitle" type="text" maxlength="100" required></label>'+
+    '<fieldset><legend>Eerste foto</legend><div id="tipImages"></div></fieldset>'+
+    '<p class="sm note" id="tipPrice" role="status"></p><button id="tipCheck" class="smallaction">Prijs opnieuw bekijken</button>'+
+    '<button id="tipSave" class="primary" disabled>Opslaan en tonen</button></div>'+
+    (stored.enabled?'<button id="tipOff" class="smallaction">Weekendtip uitschakelen</button>':'');
+  function confirmTip(t,summary,expires){
+    if(!active()||busyWrite)return;
+    actionBox(t.enabled?'Weekendtip publiceren?':'Weekendtip uitzetten?',note(summary),()=>{
+      if(!active())return;
+      if(t.enabled&&Date.now()>=expires){hide();snack('Controleer de prijs opnieuw.');check();return;}
+      writeOnce(async()=>{
+        const latest=await api.read('/weekendtip');
+        if(!active()||Object.keys(stored).some(k=>stored[k]!==latest[k]))throw Error('Vernieuw de tip.');
+        const result=await send('/weekendtip',t);
+        if(!result||Object.keys(t).some(k=>result[k]!==t[k]))throw Error('Niet bevestigd.');
+        return result;
+      },t.enabled?'Weekendtip opgeslagen':'Weekendtip uitgezet');
+    },t.enabled?'Publiceren':'Uitzetten');
+  }
+  if($('tipOff'))$('tipOff').onclick=()=>confirmTip({...stored,enabled:false},'De tip verdwijnt van de homepage. De hoteldeal blijft gewoon beschikbaar.');
+  if(!deals.length){$('tipEditor').innerHTML=note('Geen hotelverblijven geladen. Probeer het later opnieuw.',true);return;}
+  const hotel=$('tipHotel'),stay=$('tipStay'),headline=$('tipTitle'),images=$('tipImages'),price=$('tipPrice'),saveButton=$('tipSave'),retry=$('tipCheck');
+  deals.forEach(d=>hotel.add(new Option(title(d),d.id)));
+  if(current)hotel.value=current.id;
+  let d,options,version=0,quote=null;
+  function select(){
+    d=deals[hotel.selectedIndex];options=api.stays(d);
+    const original=d.id===stored.deal_id;
+    stay.replaceChildren(...options.map((o,i)=>new Option(api.dates(o)+' · '+api.nights(o)+(api.nights(o)===1?' nacht':' nachten'),i)));
+    if(original&&existing)stay.selectedIndex=options.findIndex(o=>api.same(o,stored));
+    headline.value=original?stored.headline:('Samen een nachtje naar '+(d.city||d.hotel_name)+'?').slice(0,100);
+    const photos=api.photos(d),first=(original&&photos.find(p=>p.i===stored.photo))||photos[0];
+    images.innerHTML=photos.map(p=>'<label><input type="radio" name="tipPhoto" value="'+p.i+'" aria-label="Foto '+(p.i+1)+'" '+(first===p?'checked':'')+'><img alt="" referrerpolicy="no-referrer" src="'+esc(p.src)+'"></label>').join('');
+    check();
+  }
+  function selection(){
+    const o=options[stay.selectedIndex];
+    return {enabled:true,deal_id:d.id,checkin:o.checkin,checkout:o.checkout,headline:headline.value.trim(),photo:Number(images.querySelector(':checked').value)};
+  }
+  async function check(){
+    const v=++version;
+    quote=null;saveButton.disabled=retry.disabled=true;
+    price.textContent='Prijs en beschikbaarheid controleren…';
+    const result=await api.quote(selection()).catch(()=>null);
+    if(!active()||v!==version)return;
+    retry.disabled=false;quote=result;
+    if(!quote){price.textContent='Geen actuele prijs bevestigd. Kies een andere datum of probeer het opnieuw.';return;}
+    price.textContent=api.money(quote.price)+' online voor twee'+(quote.local?' + '+api.money(quote.local)+' ter plaatse':'')+'. De homepage werkt de prijs automatisch bij.';
+    saveButton.disabled=false;
+  }
+  hotel.onchange=select;stay.onchange=check;retry.onclick=check;
+  saveButton.onclick=()=>{
+    if(!active()||!headline.reportValidity())return;
+    if(!headline.value.trim()){headline.focus();snack('Vul de kop in.');return;}
+    if(!quote||quote.until<=Date.now()){check();snack('De prijs wordt vernieuwd. Controleer deze en sla opnieuw op.');return;}
+    const t=selection();
+    confirmTip(t,title(d)+' · '+api.dates(t)+' · '+t.headline+' · '+price.textContent,quote.until);
+  };
+  select();
+}
+
 function manage(){
  const item=(a,i,t,c='',k='')=>row(a,i,t,c,'',k);
  return group(item('find','find','Zoeken','Order, gast, voucher, hotel of deal')+item('tasks','ok','Actieoverzicht','Wat vraagt je aandacht?','',''))+
- '<h2 class="sub">Aanbod</h2>'+group(item('deals','book','Deals beheren','Bewerken, pauzeren en goedkeuren')+item('import','plus','Nuitée','Zoek hotels, vergelijk prijzen en importeer','orange')+item('partners','home','Partners','Gegevens, accounts en goedkeuring'))+
+ '<h2 class="sub">Aanbod</h2>'+group((core.canReview(admin)?item('tip','grid','Weekendtip','Hotel, datum, tekst en foto op de homepage','orange'):'')+item('deals','book','Deals beheren','Bewerken, pauzeren en goedkeuren')+item('import','plus','Nuitée','Zoek hotels, vergelijk prijzen en importeer','orange')+item('partners','home','Partners','Gegevens, accounts en goedkeuring'))+
  '<h2 class="sub">Klanten</h2>'+group(item('book','book','Boekingen','Bestellingen en afhandeling')+item('vouchers','ticket','Vouchers','Aanmaken, controleren en inwisselen','orange')+item('members','mail','Weekendalert','Aanmeldingen en boekingsgeschiedenis','blue')+item('campaign','bell','Campagne','Planning en verzendingen','blue'))+
  '<h2 class="sub">Resultaten</h2>'+group(item('cash','chart','Financiën','Omzet, marges en uitbetalingen')+item('insights','pay','Boekingsinzichten','Van boekklik tot hotelbevestiging')+item('errors','warn','Foutmeldingen','Onderzoeken en afhandelen','red')+item('settings','settings','Instellingen','Meldingen, geluid en account','orange'));
 }
@@ -286,6 +405,7 @@ async function reload(fetchList=true){
   main.innerHTML=header()+'<p class="sm" role="status">Gegevens ophalen…</p>';
   try{
     let body;
+    if(page==='tip'){await weekendEditor(s);return;}
     if(page==='manage')body=manage();
     if(page==='cash'){cashView();if(fetchList)refresh();return;}
     if(['find','tasks','partners','vouchers','margins','payouts','errors','campaign','journey'].includes(page))body=await suiteView(s,fetchList);
@@ -447,7 +567,7 @@ let busyWrite=false,models={},chosen=-1,groups=[],focusOrder=0;
 function resetSuite(){models={};chosen=-1;groups=[];focusOrder=0;}
 function launchPage(){
  const route=location.hash.slice(1);
- if(['manage','deals','book','bell','partners','tasks'].includes(route)){history.replaceState(null,'',location.pathname);return route;}
+ if(['manage','tip','deals','book','bell','partners','tasks'].includes(route)){history.replaceState(null,'',location.pathname);return route;}
  return 'home';
 }
 const note=(s,err=false)=>'<p class="sm note'+(err?' error':'')+'">'+esc(s)+'</p>';
