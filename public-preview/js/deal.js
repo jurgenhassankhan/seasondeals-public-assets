@@ -853,7 +853,8 @@ function dealAmenityDetail(label, detail) {
       if (!fixedOptions) { check.click(); return; }
       check.textContent = r.status === 'available' ? 'Verder naar betalen →' : 'Controleer beschikbaarheid';
       if (r.status === 'unavailable') check.disabled = true;
-      if (!check.disabled && (window.matchMedia('(max-width: 760px)').matches || check.getBoundingClientRect().bottom > window.innerHeight - 24)) {
+      // Preselecting the advertised date also fires a click. Only scroll for a visitor's choice.
+      if (e.isTrusted && !check.disabled && (window.matchMedia('(max-width: 760px)').matches || check.getBoundingClientRect().bottom > window.innerHeight - 24)) {
         selection.scrollIntoView({block:'center',behavior:'instant'});
         check.style.scrollMarginBottom='32px';
         check.scrollIntoView({block:'nearest',behavior:'instant'});

@@ -895,3 +895,91 @@ function setupWeekendtip(){
     showToast.timer = setTimeout(() => toast.classList.remove("is-visible"), 3500);
   }
 })();
+
+/* SD-VERTROUWEN-20261226. Presentation only, separate from search, rates and checkout. */
+(() => {
+  "use strict";
+  function presentSeasonDeals() {
+    // Webflow embeds a static footer on the homepage and replaces it on some other pages.
+    for (const node of document.querySelectorAll("footer.site-footer .footer-top span")) {
+      if (node.textContent.trim() === "Ma–vr · 09:00–17:30") node.textContent = "Ma t/m zo · 09:00–17:30";
+    }
+    const route = location.pathname.replace(/\/$/, "");
+    const search = route === "" && document.querySelector("main .search-wrap");
+    const intro = route === "/over-ons" && document.querySelector("main .content-intro");
+    if ((!search && !intro) || document.getElementById("sd-service-style")) return;
+
+    const style = document.createElement("style");
+    style.id = "sd-service-style";
+    style.textContent = `
+      #sd-service {background:var(--cream);padding:30px 0 0;color:var(--green)}
+      #sd-service ul {display:grid;grid-template-columns:repeat(4,1fr);max-width:1280px;padding:0 40px;margin:0 auto;list-style:none}
+      #sd-service li {display:flex;gap:13px;align-items:center;justify-content:center;margin:0;padding:4px 12px;border-left:1px solid #dcd9ce;text-align:left}
+      #sd-service li:first-child {border:0}
+      #sd-service svg {width:26px;height:26px;flex:none;fill:none;stroke:#135d4d;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+      #sd-service b {display:block;font:700 13px/1.35 var(--sans);letter-spacing:-.02em;color:var(--green)}
+      #sd-service small {display:block;font:500 12px/1.4 var(--sans);color:#51665f;margin-top:4px}
+      #sd-service a {color:inherit;text-decoration:none}
+      #sd-service a:hover {text-decoration:underline}
+      .sd-our-story {display:grid;grid-template-columns:1.02fr 1fr;gap:7%;align-items:center;max-width:1280px;margin:0 auto;padding:83px 40px;text-align:left}
+      .content-card .sd-our-story {padding:0 0 38px;border-bottom:1px solid var(--line);gap:5%}
+      .sd-our-story img {width:100%;height:382px;object-fit:cover;border-radius:22px;display:block}
+      .sd-our-story h2 {margin:10px 0 0;font:700 clamp(38px,3.55vw,52px)/1.02 var(--serif);letter-spacing:-.032em;color:var(--green)}
+      .sd-our-story p {margin:17px 0 0;font:500 15px/1.75 var(--sans);color:#50665f}
+      .sd-our-story a {display:inline-block;margin-top:22px;color:#0e5748;font:700 14px/1.5 var(--sans);text-decoration:underline;text-underline-offset:4px}
+      @media(max-width:1020px) {
+        #sd-service ul {grid-template-columns:1fr 1fr;gap:20px 14px}
+        #sd-service li {border:0;justify-content:flex-start;padding:0}
+      }
+      @media(max-width:860px) {
+        .sd-our-story,.content-card .sd-our-story {grid-template-columns:1fr;gap:28px}
+        .sd-our-story {padding:45px 20px}
+        .sd-our-story img {height:clamp(212px,44vw,290px)}
+        .sd-our-story p {font-size:14px}
+      }
+      @media(max-width:600px) {
+        #sd-service {padding-top:24px}
+        #sd-service ul {padding:0 16px;column-gap:11px}
+        #sd-service li {gap:8px}
+        #sd-service svg {width:21px;height:21px}
+        #sd-service b {font-size:11px}
+        #sd-service small {font-size:10.5px;margin-top:3px}
+      }
+      @media(max-width:370px) {
+        #sd-service ul {padding:0 10px;column-gap:7px}
+        #sd-service li {gap:5px}
+        #sd-service svg {width:17px}
+        #sd-service b {font-size:10px}
+        #sd-service small {font-size:9.5px}
+      }`;
+    document.head.append(style);
+    if (search) {
+      const icon = path => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+      search.insertAdjacentHTML("afterend", `<section id="sd-service" aria-label="Boeken bij SeasonDeals">
+        <ul role="list">
+          <li>${icon("M12 2C15 4 18 5 21 5V11C21 16 17 20 12 22C7 20 3 16 3 11V5Q7 5 12 2ZM8 12L11 15L16 9")}<span><b>Veilig betalen</b><small>Beveiligd via Stripe</small></span></li>
+          <li>${icon("M3 13V11A9 9 0 0 1 21 11V16Q21 21 15 21H12M3 12H7V18H5Q3 18 3 16ZM21 12H17V18H20")}<a href="/veelgestelde-vragen#contact"><b>Hulp in het Nederlands</b><small>Ma t/m zo · 09.00 – 17.30</small></a></li>
+          <li>${icon("M6 5H18Q21 5 21 8V18Q21 21 18 21H6Q3 21 3 18V8Q3 5 6 5M8 3V7M16 3V7M3 10H21M9 15L11 17L15 13")}<span><b>Actuele prijs</b><small>Controle vóór je betaalt</small></span></li>
+          <li>${icon("M5 5H19Q22 5 22 8V16Q22 19 19 19H5Q2 19 2 16V8Q2 5 5 5M3 7L12 13L21 7")}<span><b>Bevestiging per mail</b><small>Na akkoord van het hotel</small></span></li>
+        </ul>
+      </section>`);
+    }
+
+    const story = document.createElement("section");
+    story.className = "sd-our-story";
+    story.setAttribute("aria-labelledby", "sd-story-title");
+    story.innerHTML = `
+      <img src="https://images.unsplash.com/photo-1783179658994-710878cec3c4?w=1400&amp;q=85&amp;fit=crop&amp;fm=jpg" alt="De avond valt aan de Zeeuwse kust" loading="${intro ? "eager" : "lazy"}" decoding="async">
+      <div>
+        <span class="kicker orange">${intro ? "Waarom we begonnen" : "Over SeasonDeals"}</span>
+        <h2 id="sd-story-title">Een nachtje weg moet kunnen.</h2>
+        <p>Een lange wandeling over het strand, samen uit eten en de volgende ochtend nog even blijven liggen. Daar wil je toch geen maanden voor hoeven sparen?</p>
+        <p>Daarom zijn we met SeasonDeals begonnen. We zoeken hotelkamers op datums waarop je voordelig samen weg kunt. We laten zien wat je krijgt, wat je betaalt en bij wie je terechtkunt als je een vraag hebt.</p>
+        ${intro ? '<p><strong>Team SeasonDeals</strong></p>' : '<a href="/over-ons">Maak kennis met SeasonDeals →</a>'}
+      </div>`;
+    if (intro) intro.replaceWith(story);
+    else document.querySelector("main .membership-section")?.before(story);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", presentSeasonDeals, { once: true });
+  else presentSeasonDeals();
+})();
