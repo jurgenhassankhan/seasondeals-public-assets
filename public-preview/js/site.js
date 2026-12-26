@@ -1,6 +1,87 @@
 (() => {
   "use strict";
 
+  // SD-DEALTEKST-20261227. Display labels only. The supplier's room value stays intact.
+  const roomNames = new Map(Object.entries({
+    'double':'Tweepersoonskamer', 'double room':'Tweepersoonskamer',
+    'twin room':'Kamer met twee aparte bedden', 'double or twin room':'Kamer met een tweepersoonsbed of twee aparte bedden',
+    'twin and double room':'Kamer van het type Twin and Double',
+    'king room':'Kamer met kingsize bed', 'queen room':'Kamer met queensize bed',
+    'king suite':'Suite met kingsize bed', 'triple room':'Driepersoonskamer',
+    'quadruple room':'Vierpersoonskamer', 'family room':'Familiekamer', 'family suite':'Familiesuite',
+    'single room':'Eenpersoonskamer', 'apartment':'Appartement', 'one-bedroom apartment':'Appartement met één slaapkamer',
+    'two-bedroom apartment':'Appartement met twee slaapkamers', '1 king bed':'Eén kingsize bed','1 queen bed':'Eén queensize bed',
+    'standard 1 king bed':'Standaardkamer met kingsize bed', 'twin standard':'Standaardkamer met twee aparte bedden',
+    'twin comfort':'Comfortkamer met twee aparte bedden', 'twin deluxe':'Deluxe kamer met twee aparte bedden',
+    'twin deluxe room':'Deluxe kamer met twee aparte bedden', 'room superior':'Superior kamer',
+    'double deluxe two beds':'Deluxe tweepersoonskamer met twee bedden',
+    'double room - accommodation only':'Tweepersoonskamer zonder maaltijden',
+    'standard double room':'Tweepersoonskamer (standaard)', 'comfort double room':'Tweepersoonskamer (comfort)', 'comfort plus double with balcony':'Comfort Plus kamer voor twee met balkon',
+    'comfort room':'Comfortkamer', 'comfort twin room':'Comfortkamer met twee aparte bedden',
+    'small comfort twin room':'Kleine comfortkamer met twee aparte bedden',
+    'double room with shower - attic':'Tweepersoonskamer op zolder met douche',
+    'double room, accessible (1 queen bed)':'Toegankelijke tweepersoonskamer met een queensize bed',
+    'standard room, accessible for disabled guests - 2 single beds':'Toegankelijke standaardkamer met twee aparte bedden',
+    'dune room (no pets allowed)':'Duinkamer (geen huisdieren toegestaan)',
+    'studio 1 double bed and 1 twin bed':'Studio met een tweepersoonsbed en een eenpersoonsbed',
+    'studio - split level':'Studio met twee niveaus', 'studio queen suite - disability access':'Toegankelijke studiosuite met queensize bed',
+    'superior room, newly renovated with 1 double bed':'Pas gerenoveerde superior kamer met een tweepersoonsbed',
+    'superior room with shower and balcony double or twin':'Superior kamer met douche en balkon, met een tweepersoonsbed of twee aparte bedden',
+    'superior king or twin room':'Superior kamer met een kingsize bed of twee aparte bedden',
+    'twin room with bunk beds and private bathroom':'Tweepersoonskamer met stapelbedden en eigen badkamer',
+    'deluxe double with twin size bed':'Deluxe tweepersoonskamer met een eenpersoonsbed',
+    'deluxe queen room with two queen beds':'Deluxe kamer met twee queensize bedden',
+    'junior suite - 1 king bed':'Junior suite met een kingsize bed',
+    'duplex junior suite':'Junior suite op twee verdiepingen', 'city double xl':'City XL kamer voor twee',
+    'roomy':'Roomy', 'junior suite amazon':'Junior suite Amazon', 'comfort suite - backpack':'Comfortsuite – Backpack',
+    'suite':'Suite', 'junior suite':'Junior suite', 'studio':'Studio', 'room':'Kamer'
+  }));
+  const roomExtras = new Map(Object.entries({
+    '1 king bed':'met één kingsize bed','1 double bed':'met één tweepersoonsbed',
+    '2 single beds':'met twee aparte bedden','2 twin beds':'met twee aparte bedden',
+    '1 queen bed':'met één queensize bed','with balcony':'met balkon','with bath':'met bad','with shower and window':'met douche en raam',
+    'with spa access':'met toegang tot de spa','with private bathroom':'met eigen badkamer',
+    'with bathroom':'met badkamer','with air conditioner':'met airconditioning',
+    'with sofa bed':'met slaapbank','with terrace':'met terras','with shower':'met douche',
+    'with garden view':'met uitzicht op de tuin','with canal view':'met uitzicht op de gracht',
+    'with harbor view':'met uitzicht op de haven','with city view':'met uitzicht op de stad',
+    'with sea view':'met uitzicht op zee','with lake view':'met uitzicht op het meer',
+    '(outdoor view)':'met uitzicht naar buiten','(garden view)':'met uitzicht op de tuin',
+    '(city view)':'met uitzicht op de stad','(umami room)':'(Umami)','(hostel)':'(hostel)',
+    '- disability access':'(toegankelijk voor mensen met een beperking)',
+    '- non-smoking':'(rookvrij)','- annex':'in het bijgebouw'
+  }));
+  const roomClasses = new Map(Object.entries({
+    standard:'Standaard',comfort:'Comfort',deluxe:'Deluxe',basic:'Eenvoudige',cozy:'Knusse',comfortable:'Comfortabele',
+    large:'Grote',small:'Kleine','extra small':'Extra kleine',luxury:'Luxe',medium:'Middelgrote',compact:'Compacte',
+    classic:'Klassieke',superior:'Superior',economy:'Economy',budget:'Budget',lifestyle:'Lifestyle',executive:'Executive'
+  }));
+  function roomLabel(value) {
+    const raw = String(value || '').trim();
+    let key = raw.toLowerCase().replace(/\s+/g,' ').replace(/\s*\(/g,' (').trim();
+    const extras = [];
+    // Only translate complete room names. Preserve unknown qualifications and proper names.
+    while (!roomNames.has(key)) {
+      const suffix = Array.from(roomExtras.keys()).find(s => key.endsWith(' '+s));
+      if (!suffix) break;
+      extras.unshift(roomExtras.get(suffix));
+      key = key.slice(0,-suffix.length).trim();
+    }
+    let label = roomNames.get(key);
+    if (!label) {
+      const prefix = Array.from(roomClasses.keys()).find(s => key.startsWith(s+' '));
+      const base = prefix && roomNames.get(key.slice(prefix.length+1));
+      if (!base) return raw;
+      const join = ['standard','comfort','budget'].includes(prefix) && /^(Kamer|Suite|Studio|Tweepersoonskamer)/.test(base);
+      label = roomClasses.get(prefix)+(join?'':' ')+base[0].toLowerCase()+base.slice(1);
+    }
+    for (const extra of extras) {
+      label += extra.startsWith('met ') && label.includes(' met ') ? ' en '+extra.slice(4) : ' '+extra;
+    }
+    return label;
+  }
+  window.SeasonDealsRoomLabel = roomLabel;
+
   const CONFIG = Object.assign({
     dealsEndpoint: "https://xgrq-dkge-tace.n7e.xano.io/api:seasondeals-public/deals",
     dealPage: "deal.html",
@@ -532,10 +613,10 @@ function setupWeekendtip(){
     meal.hidden=!included;meal.style.display=included?'':'none';
     const match=q.cancellation.match(/^Bij annulering vóór (\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) \(GMT\) krijg je het volledige betaalde bedrag terug/);
     const until=match?Date.parse(match[1]+'T'+match[2]+'Z'):0;
-    let label=/^(niet[- ]restitueerbaar|non[- ]refundable)/i.test(q.cancellation)?'Niet-restitueerbaar':'Bekijk de annuleringsvoorwaarden bij de deal';
+    let label=/^(niet[- ]restitueerbaar|non[- ]refundable)/i.test(q.cancellation)?'Geen geld terug bij annulering':'Bekijk bij de deal hoe je kunt annuleren';
     if(until> Date.now()+60000){
       const date=new Date(until), zone={timeZone:'Europe/Amsterdam'};
-      label='Gratis annuleren tot '+date.toLocaleDateString('nl-NL',{...zone,day:'numeric',month:'long'})+', '+date.toLocaleTimeString('nl-NL',{...zone,hour:'2-digit',minute:'2-digit'}).replace(':','.')+' uur';
+      label='Gratis annuleren vóór '+date.toLocaleDateString('nl-NL',{...zone,day:'numeric',month:'long'})+', '+date.toLocaleTimeString('nl-NL',{...zone,hour:'2-digit',minute:'2-digit'}).replace(':','.')+' uur (NL)';
     }
     policy.replaceChildren(policy.querySelector('svg'),label);
     const pp=document.createElement('span');pp.textContent=api.money(Math.round(q.price*50)/100)+' p.p.';
@@ -763,7 +844,7 @@ function setupWeekendtip(){
     const parts = [];
     if (nights.length) parts.push(nights.length === 1 ? `${nights[0]} ${nights[0] === 1 ? 'nacht' : 'nachten'}` : `${nights[0]}–${nights.at(-1)} nachten`);
     if (guests > 0) parts.push(`${guests} ${guests === 1 ? 'persoon' : 'personen'}`);
-    if (options.length) parts.push(`${options.length === 4 ? 'Vier' : options.length} ${options.length === 1 ? 'weekend' : 'weekenden'} om uit te kiezen`);
+    if (options.length) parts.push(options.length === 1 ? '1 vaste datum' : `Keuze uit ${options.length} datums`);
     if (deal.includes_breakfast) parts.push('Ontbijt inbegrepen');
     return parts.join(' · ');
   }
@@ -848,12 +929,12 @@ function setupWeekendtip(){
       else if (Number.isInteger(nights) && nights > 0) stay.push(`${deal.source === "provider_sync" ? "" : "Vanaf "}${nights} ${nights === 1 ? "overnachting" : "overnachtingen"}`);
       if (deal.stay_policy?.mode !== 'fixed-options' && Number.isInteger(guests) && guests > 0) stay.push(`${deal.source === "provider_sync" ? "Voor" : "Tot"} ${guests} ${guests === 1 ? "persoon" : "personen"}`);
       if (stay.length) features.push(stay.join(" · "));
-      if (typeof deal.room_type === "string" && deal.room_type.trim()) features.push(deal.room_type.trim());
+      if (typeof deal.room_type === "string" && deal.room_type.trim()) features.push(roomLabel(deal.room_type));
     }
     if (deal.includes_breakfast && deal.stay_policy?.mode !== 'fixed-options') features.push("Ontbijt inbegrepen");
     if (deal.includes_wifi) features.push("Wifi inbegrepen");
     if (deal.includes_parking) features.push("Parkeren inbegrepen");
-    if (deal.includes_late_checkout) features.push("Late check-out");
+    if (deal.includes_late_checkout) features.push("Later uitchecken");
     if (deal.includes_welcome_drink) features.push("Welkomstdrankje");
     return features;
   }

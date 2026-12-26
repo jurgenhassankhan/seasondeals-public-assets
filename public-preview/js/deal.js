@@ -1,24 +1,161 @@
 (() => {
   "use strict";
-// BEGIN GENERATED AMENITY LABELS
-// Presentation only: retain amounts and conditions, translate known facility labels.
-function dealAmenityDetail(label, detail) {
-  const translations = {
-    'wifi available':'Wifi','wifi':'Wifi','wi-fi':'Wifi','parking':'Parkeren',
-    'accessible parking':'Toegankelijk parkeren','parking garage':'Parkeergarage',
-    'self parking':'Zelf parkeren','private parking':'Privéparkeerplaats',
-    'welcome drink':'Welkomstdrankje','late check-out':'Late check-out',
-    'paid':'Tegen betaling'
-  };
-  const parts = String(detail || '').split(' · ');
-  const status = parts.shift() || '';
-  const rest = parts.map(text => translations[text.toLowerCase()] || text
-    .replace(/if available|subject to availability/gi,'afhankelijk van beschikbaarheid')
-    .replace(/on request|upon request/gi,'op aanvraag')
-    .replace(/surcharge/gi,'toeslag'));
-  return [status,...new Set(rest.filter(text => text.toLowerCase() !== String(label).toLowerCase() && text.toLowerCase() !== status.toLowerCase()))].join(' · ');
-}
-// END GENERATED AMENITY LABELS
+  // SD-DEALTEKST-20261227. Format only at the point of display, never mutate an offer.
+  const roomText = value => typeof window.SeasonDealsRoomLabel === 'function'
+    ? window.SeasonDealsRoomLabel(value) : String(value || '');
+  const meals = new Map(Object.entries({
+    'breakfast included':'Inclusief ontbijt','bed and breakfast':'Inclusief ontbijt','bed & breakfast':'Inclusief ontbijt',
+    'breakfast':'Inclusief ontbijt','bi':'Inclusief ontbijt','bb':'Inclusief ontbijt','ontbijt inbegrepen':'Inclusief ontbijt',
+    'room only':'Zonder maaltijden','ro':'Zonder maaltijden','no meals':'Zonder maaltijden','accommodation only':'Zonder maaltijden',
+    'breakfast not included':'Ontbijt niet inbegrepen','without breakfast':'Zonder ontbijt',
+    'half board':'Halfpension','full board':'Volpension','all inclusive':'All-inclusive',
+    'continental breakfast':'Continentaal ontbijt','breakfast buffet':'Ontbijtbuffet','buffet breakfast':'Ontbijtbuffet'
+  }));
+  function mealText(value) {
+    const raw = String(value || '').trim();
+    return meals.get(raw.toLowerCase()) || raw;
+  }
+  const facilityNames = new Map(Object.entries({
+    'wifi available':'Wifi','wifi':'Wifi','wi-fi':'Wifi','parking':'Parkeren','paid':'Tegen betaling',
+    'accessible parking':'Gehandicaptenparkeerplaats','parking garage':'Parkeergarage',
+    'wheelchair accessible parking':'Rolstoeltoegankelijke parkeerplaats',
+    'wheelchair-accessible van parking':'Parkeerplaats voor een rolstoelbus',
+    'self parking':'Zelf parkeren','self parking (surcharge)':'Zelf parkeren tegen betaling',
+    'private parking':'Privéparkeerplaats','street parking':'Parkeren op straat',
+    'covered parking':'Overdekte parkeerplaats','secured parking':'Beveiligde parkeerplaats',
+    'valet parking':'Het hotel parkeert je auto','bicycle parking available':'Fietsenstalling',
+    'welcome drink':'Welkomstdrankje','late check-out':'Later uitchecken',
+    'beschikbaar; kosten niet bevestigd':'Beschikbaar. Vraag het hotel naar de kosten.',
+    'volgens het geselecteerde tarief':'Bij deze kamer','bezetting van de aangeboden kamer':'Aantal gasten per kamer',
+    'het aangeboden kamertype':'Jouw kamer','keuze uit vaste verblijven':'Beschikbare datums',
+    'kies hieronder jouw verblijf':'Kies een datum uit de lijst','vrije datumkeuze':'Kies je eigen datums'
+  }));
+  function facilityText(value) {
+    const raw = String(value || '').trim();
+    return facilityNames.get(raw.toLowerCase()) || raw
+      .replace(/if available|subject to availability/gi,'afhankelijk van beschikbaarheid')
+      .replace(/on request|upon request/gi,'op aanvraag')
+      .replace(/surcharge/gi,'toeslag');
+  }
+  function dealAmenityDetail(label, detail) {
+    const parts = String(detail || '').split(' · ').map(facilityText);
+    const set = new Set(parts.filter(t => t && t.toLowerCase() !== String(label).toLowerCase()));
+    if (set.has('Tegen betaling')) set.delete('Parkeren tegen betaling');
+    if (set.has('Zelf parkeren tegen betaling')) set.delete('Tegen betaling');
+    return Array.from(set).join(' · ');
+  }
+  const exactNoRefund = 'Niet-restitueerbaar. Bij annulering of niet verschijnen krijg je geen geld terug. Dit geldt voor het volledige online betaalde bedrag bij SeasonDeals.';
+  const refundTail = ' De bedragen gelden voor de totale boeking bij SeasonDeals. Bij volledige restitutie krijg je het volledige betaalde bedrag terug; bij gedeeltelijke restitutie hetzelfde restitutiepercentage over je betaalde bedrag. Zonder restitutierecht vindt geen terugbetaling plaats. Heb je recht op terugbetaling? Dan verwerken wij het terug te betalen bedrag binnen 14 dagen na bevestiging van je annulering, via de oorspronkelijke betaalmethode.';
+  const cutoffPattern = /^Bij annulering vóór (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \(GMT\) krijg je het volledige betaalde bedrag terug \(€ ((?:\d{1,3}(?:\.\d{3})+|\d+),\d\d)\)\./;
+  const stepPattern = /^ Vanaf (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \(GMT\): € ((?:\d{1,3}(?:\.\d{3})+|\d+),\d\d) terugbetaling; € ((?:\d{1,3}(?:\.\d{3})+|\d+),\d\d) annuleringskosten\./;
+  function localDeadline(stamp) {
+    const iso = stamp.replace(' ','T')+'Z';
+    const date = new Date(iso);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,19) !== iso.slice(0,19)) return null;
+    const zone = {timeZone:'Europe/Amsterdam'};
+    const day = date.toLocaleDateString('nl-NL',{...zone,day:'numeric',month:'long',year:'numeric'});
+    const clock = date.toLocaleTimeString('nl-NL',{...zone,hour:'2-digit',minute:'2-digit',
+      ...(stamp.endsWith(':00') ? {} : {second:'2-digit'})}).replaceAll(':','.');
+    // During the autumn clock change 02:xx occurs twice.
+    const repeated = [-3600000,3600000].some(offset =>
+      new Date(date.getTime()+offset).toLocaleString('nl-NL',zone) === date.toLocaleString('nl-NL',zone));
+    const which = repeated ? (date.getUTCHours()===0 ? 'Nederlandse zomertijd' : 'Nederlandse wintertijd') : 'Nederlandse tijd';
+    return day+' om '+clock+' uur ('+which+')';
+  }
+  function cancellationText(value) {
+    const raw = String(value || '').trim();
+    if (raw === exactNoRefund) return 'Annuleer je of kom je niet opdagen? Dan krijg je niets terug van het bedrag dat je online hebt betaald.';
+    if (/^(?:niet[- ]restitueerbaar|non[- ]refundable)\.?$/i.test(raw)) return 'Bij annulering krijg je geen geld terug.';
+    const start = raw.match(cutoffPattern);
+    if (!start || !raw.endsWith(refundTail)) return raw;
+    const cents = v => Number(v.replace(/[.,]/g,''));
+    const total = cents(start[2]);
+    if (!Number.isSafeInteger(total) || total <= 0) return raw;
+    let rest = raw.slice(start[0].length,-refundTail.length);
+    const rows = [];
+    // Only shorten a complete recognised policy. Never guess at missing deadlines or amounts.
+    while (rest) {
+      const row = rest.match(stepPattern);
+      if (!row || (rows.length ? row[1] <= rows.at(-1)[1] : row[1] !== start[1])) return raw;
+      if (cents(row[2])+cents(row[3]) !== total) return raw;
+      try { row.local = localDeadline(row[1]); } catch { return raw; }
+      if (!row.local) return raw;
+      rows.push(row);
+      rest = rest.slice(row[0].length);
+    }
+    if (!rows.length) return raw;
+    const lines = ['Gratis annuleren vóór '+rows[0].local+'. Dan krijg je € '+start[2]+' terug.'];
+    for (const row of rows) {
+      const when = rows.length===1 ? 'Bij annulering vanaf die tijd' : 'Vanaf '+row.local;
+      lines.push(when + (cents(row[2])===0 ? ' krijg je niets terug.' :
+        ' krijg je € '+row[2]+' terug en betaal je € '+row[3]+' annuleringskosten.'));
+    }
+    lines.push('We verwerken je terugbetaling via dezelfde betaalmethode binnen 14 dagen na bevestiging van je annulering.');
+    return lines.join('\n');
+  }
+  function feeText(value) {
+    const raw = String(value || '').trim();
+    if (/^(city tax|tourist tax|tourism tax|toeristenbelasting)$/i.test(raw)) return 'Toeristenbelasting';
+    if (/^other taxes and fees$/i.test(raw)) return 'Overige belastingen en toeslagen';
+    if (/^resort fee$/i.test(raw)) return 'Resorttoeslag';
+    return raw;
+  }
+
+  // Short outing ideas, not promises about hotel facilities, distances or extras.
+  const outings = new Map(Object.entries({
+    Vlissingen:'Wandel over de boulevard en kijk hoe de schepen voorbijvaren. Zin om samen te eten? Kies een restaurant op het Bellamypark.',
+    Middelburg:'Dwaal door de straatjes rond de Lange Jan en strijk neer op de Markt voor een drankje.',
+    Goes:'Loop langs de stadshaven en kies een plekje op de Grote Markt om samen te lunchen.',
+    Zandvoort:'Waai uit op het strand en sluit je dag af met een drankje aan zee.',
+    'Egmond aan Zee':'Maak een strandwandeling en loop op de terugweg langs de vuurtoren.',
+    Noordwijk:'Trek de duinen in of ga voor een lange wandeling langs de vloedlijn.',
+    Renesse:'Fiets door de duinen en neem de tijd voor een lange strandwandeling.',
+    Oostkapelle:'Wissel een wandeling door het bos af met een middag op het strand.',
+    Amsterdam:'Wandel langs de grachten en drink koffie in een van de kleine cafés in de Jordaan.',
+    Rotterdam:'Kijk uit over de Maas vanaf de Erasmusbrug of proef iets nieuws in de Markthal.',
+    'Den Haag':'Begin je dag tussen de winkels van de Haagse binnenstad en waai daarna uit in Scheveningen.',
+    Utrecht:'Volg de Oudegracht langs de werfkelders en kies een tafeltje aan het water.',
+    Delft:'Wandel langs de grachten en drink koffie op de Markt, tussen het stadhuis en de Nieuwe Kerk.',
+    Alkmaar:'Verken de straatjes rond het Waagplein en wandel langs de grachten.',
+    Zaandam:'Maak een uitstapje naar de Zaanse Schans en wandel langs de molens aan de Zaan.',
+    Breda:'Begin op de Grote Markt en wandel via het Begijnhof naar het Valkenbergpark.',
+    Haarlem:'Snuffel in de winkels van de Gouden Straatjes of wandel langs het Spaarne.',
+    Groningen:'Ontdek de hofjes van de binnenstad en sluit de dag af op de Grote Markt.',
+    Leeuwarden:'Volg de grachten door de binnenstad en ga op zoek naar de scheve Oldehove.',
+    Leiden:'Loop langs de singels en neem een kijkje op de Burcht voor uitzicht over de stad.',
+    Gouda:'Bekijk het oude stadhuis op de Markt en proef een verse stroopwafel.',
+    Dordrecht:'Wandel langs de historische havens en kijk bij het Groothoofd uit over het water.',
+    Deventer:'Speur naar boeken in de binnenstad en wandel daarna langs de IJssel.',
+    Zwolle:'Dwaal door de straatjes rond de Sassenpoort en ontdek de winkels in de binnenstad.',
+    Arnhem:'Wandel door Park Sonsbeek of ga op zoek naar kleine winkels in het Modekwartier.',
+    Nijmegen:'Loop via de Grote Markt naar de Waalkade en kijk uit over de rivier.',
+    Apeldoorn:'Kies voor een dag in de bossen van de Veluwe of plan een bezoek aan Paleis Het Loo.',
+    'Den Bosch':'Wandel door de binnenstad en maak tijd voor een Bossche bol bij de koffie.',
+    Eindhoven:'Ontdek de oude fabrieksgebouwen en de creatieve winkels op Strijp-S.',
+    Tilburg:'Verken de Spoorzone en zoek een plek om samen te eten aan de Piushaven.',
+    Valkenburg:'Wandel langs de Geul en ontdek de straatjes onder de kasteelruïne.',
+    Roermond:'Combineer een middag winkelen met een wandeling langs de Maas.',
+    Veere:'Wandel langs de haven en kijk vanaf de kade uit over het Veerse Meer.',
+    Giethoorn:'Volg de paadjes langs de grachten en steek de kleine bruggetjes over.',
+    Harderwijk:'Loop door de oude stadspoort naar de boulevard en geniet van het uitzicht over het water.',
+    Amersfoort:'Ontdek de Koppelpoort en wandel langs de grachten naar het hart van de stad.',
+    Almere:'Ontdek de moderne architectuur in het centrum en wandel langs het Weerwater.',
+    Enschede:'Start op de Oude Markt en verken de cafés en winkels in de straten eromheen.',
+    Hoorn:'Wandel langs de oude haven en kijk uit over het Markermeer.',
+    'Bergen op Zoom':'Verken de pleinen van de binnenstad en wandel langs het Markiezenhof.'
+  }));
+  function stayCopy(item, policy, city, hotel) {
+    const together = policy.guests === 2;
+    const heading = city ? (together ? 'Samen naar ' : 'Op pad in ')+city : 'Even ertussenuit';
+    const group = together ? 'met z’n tweeën' : policy.guests === 1 ? 'alleen' : 'met '+policy.guests+' personen';
+    const trip = String(item.country).toLowerCase()==='nl' && outings.get(city);
+    const opening = trip || (together ? 'Samen uit eten en daarna nog een wandeling maken? Blijf een nachtje slapen en neem de volgende ochtend de tijd voor elkaar.' : 'Ga op je eigen tempo op pad en blijf na een dag vol ontdekkingen lekker overnachten.');
+    const board = mealText(item.board);
+    const meal = board==='Inclusief ontbijt' ? 'Het ontbijt is inbegrepen.' : board==='Zonder maaltijden' ? 'Maaltijden zijn niet inbegrepen.' : board ? board+'.' : '';
+    const choice = policy.mode === 'fixed-options' ? 'Kies een datum om de prijs te zien.' :
+      policy.mode === 'free-calendar' ? 'Kies zelf wanneer je aankomt en vertrekt.' : 'Kies een verblijf van '+policy.min_nights+' tot '+policy.max_nights+' nachten.';
+    return {heading,opening,stay:'Je verblijft '+group+' bij '+hotel+'. '+meal+' '+choice};
+  }
 
   const CONFIG = Object.assign({
     dealsEndpoint: "https://xgrq-dkge-tace.n7e.xano.io/api:seasondeals-public/deals",
@@ -92,7 +229,7 @@ function dealAmenityDetail(label, detail) {
         if(capResponse?.ok){const p=await capResponse.json();stayCapability=p;if(p.mode==='fixed-options'){mottoDecember=false;delftDecember=false;}if(validStayPolicy(p,Number(dealId))&&p.deal?.id===Number(dealId)&&p.deal.source==='provider_sync'&&(p.deal.booking_enabled===false||['free-calendar','fixed-options'].includes(p.mode)&&p.can_book===true)){pendingDeal={...(pendingDeal?.content_verified===true?pendingDeal:{}),...p.deal};if(checkoutBusy)return;deal=pendingDeal;gallery=getImages(pendingDeal);renderFlexibleDeal(p);bindDealEvents();await initStayChoice(p);return;}}
       }catch{}
       }
-      if (Number(dealId) === 83 || pendingDeal?.stay_policy?.mode==='fixed-options') return showError('Verblijven tijdelijk niet beschikbaar', 'De weekendopties kunnen op dit moment niet worden bevestigd. Probeer het opnieuw.',true);
+      if (Number(dealId) === 83 || pendingDeal?.stay_policy?.mode==='fixed-options') return showError('Verblijven tijdelijk niet beschikbaar', 'We kunnen nu niet zien welke datums vrij zijn. Probeer het later nog eens.',true);
       if (mottoDecember) return showError('Aanbod niet bevestigd', 'Het verblijf van 4 tot 5 december kan nu niet worden bevestigd. Controleer opnieuw of bekijk onze andere deals.',true);
       if (!response.ok) throw new Error(`De dealservice gaf status ${response.status}.`);
       if (!pendingDeal || !isPublicDeal(pendingDeal)) {
@@ -169,8 +306,13 @@ function dealAmenityDetail(label, detail) {
     const maxGuests = Math.max(1, Math.min(20, number(deal.max_guests) || 10));
     const travelStart = toDate(deal.travel_period_start);
     const travelEnd = toDate(deal.travel_period_end);
-    const mainDescription = text(deal.short_description || deal.description, "Ontdek deze bijzondere SeasonDeals-aanbieding en bekijk hieronder alles wat is inbegrepen.");
-    const longDescription = text(deal.long_description, "");
+    // Leave the source fields used to compare checkout terms untouched.
+    const copy = flexiblePolicy && !mottoDecember ? stayCopy(deal,flexiblePolicy,city,hotel) : null;
+    const originalRoom = String(deal.room || deal.room_type || '').trim();
+    const describe = value => deal.source === 'provider_sync' && originalRoom
+      ? value.split(originalRoom).join(roomText(originalRoom)) : value;
+    const mainDescription = copy ? copy.opening : describe(text(deal.short_description || deal.description, "Ontdek deze bijzondere SeasonDeals-aanbieding en bekijk hieronder alles wat is inbegrepen."));
+    const longDescription = copy ? copy.stay : describe(text(deal.long_description, ""));
     const policy = text(deal.cancellation_policy, "Controleer vóór het boeken altijd de voorwaarden van deze deal. Neem bij vragen contact op met SeasonDeals.");
     // Preserve the server-generated SEO title on canonical CMS pages.
     if (!cmsDealId) document.title = `${title} · SeasonDeals`;
@@ -180,15 +322,15 @@ function dealAmenityDetail(label, detail) {
       ${renderGallery(title)}
       <header class="detail-heading"><div><span class="detail-kicker">${escapeHtml(formatCategory(getCategory(deal)))}${location ? ` · ${escapeHtml(location)}` : ""}</span><h1>${escapeHtml(title)}</h1><div class="detail-subline"><strong>${escapeHtml(hotel)}</strong>${rating > 0 ? `<span class="detail-rating">★ ${escapeHtml(formatDecimal(rating))}${reviews > 0 ? ` · ${escapeHtml(formatNumber(reviews))} beoordelingen` : ""}</span>` : ""}${deal.star_rating > 0 ? `<span>${"★".repeat(Math.min(5, Math.round(deal.star_rating)))} hotel</span>` : ""}${flexiblePolicy ? (mottoDecember ? '<span class="detail-stock">4–5 december</span>' : '<span class="detail-stock">Kies je datums</span>') : deal.source === "provider_sync" ? `<span class="detail-stock">${checking ? "Beschikbaarheid nog niet bevestigd" : "● Beschikbaar"}</span>` : remaining !== null ? `<span class="detail-stock${remaining <= 5 ? " is-low" : ""}">● ${remaining === 0 ? "Uitverkocht" : `Actuele voorraad: ${formatNumber(remaining)}`}</span>` : ""}</div></div><div class="detail-heading-actions"><button class="detail-icon-button" id="share-deal" type="button" aria-label="Deal delen">↗</button><button class="detail-icon-button" id="save-deal" type="button" aria-label="Deal opslaan">♡</button></div></header>
       <div class="detail-layout"><article class="detail-content">
-        <section><span class="detail-section-label">Over deze deal</span><h2>Een bijzonder moment voor een mooie prijs.</h2><p>${escapeHtml(mainDescription)}</p>${longDescription && longDescription !== mainDescription ? `<p class="detail-description-long">${formatText(longDescription)}</p>` : ""}</section>
+        <section><span class="detail-section-label">Over deze deal</span><h2>${copy ? escapeHtml(copy.heading) : 'Een bijzonder moment voor een mooie prijs.'}</h2><p>${escapeHtml(mainDescription)}</p>${longDescription && longDescription !== mainDescription ? `<p class="detail-description-long">${formatText(longDescription)}</p>` : ""}</section>
         ${amenities.length ? `<section><span class="detail-section-label">Dit is inbegrepen</span><h2>Jouw verblijf</h2><div class="amenities-grid">${amenities.map(renderAmenity).join("")}</div></section>` : ""}
         ${Array.isArray(deal.facility_items) && deal.facility_items.length ? `<section><h2>Voorzieningen en voorwaarden</h2><div class="amenities-grid">${deal.facility_items.map(row => renderAmenity([true,row.icon,row.label,row.detail])).join("")}</div></section>` : ""}
-        <section><span class="detail-section-label">Geldigheid</span><h2>Plan jouw moment.</h2><div class="period-card"><div><span>Te gebruiken vanaf</span><strong>${flexiblePolicy?.mode==='fixed-options'?'Zie de aangeboden verblijven':travelStart ? formatDate(travelStart) : "Zie dealvoorwaarden"}</strong></div><div><span>${flexiblePolicy ? "Laatste vertrek" : "Te gebruiken tot en met"}</span><strong>${flexiblePolicy?.mode==='fixed-options'?'Kies hieronder jouw datum':travelEnd ? formatDate(travelEnd) : flexiblePolicy?.mode==='free-calendar'?"Zelf te kiezen":"Zie dealvoorwaarden"}</strong></div></div></section>
-        <section><span class="detail-section-label">Annuleren en wijzigen</span><h2>Goed om vooraf te weten.</h2><div class="policy-card">${formatText(policy)}</div></section>
+        <section><span class="detail-section-label">${flexiblePolicy ? "Je datums" : "Geldigheid"}</span><h2>${flexiblePolicy ? "Wanneer wil je gaan?" : "Wanneer is deze deal geldig?"}</h2><div class="period-card"><div><span>${flexiblePolicy?.mode==='fixed-options'?'Aankomst':'Te gebruiken vanaf'}</span><strong>${flexiblePolicy?.mode==='fixed-options'?'Kies een beschikbare datum':travelStart ? formatDate(travelStart) : "Zie dealvoorwaarden"}</strong></div><div><span>${flexiblePolicy?.mode==='fixed-options'?'Vertrek':flexiblePolicy ? "Laatste vertrek"  : "Te gebruiken tot en met"}</span><strong>${flexiblePolicy?.mode==='fixed-options'?'Je ziet de vertrekdatum bij je keuze':travelEnd ? formatDate(travelEnd) : flexiblePolicy?.mode==='free-calendar'?"Zelf te kiezen":"Zie dealvoorwaarden"}</strong></div></div></section>
+        <section><span class="detail-section-label">Annuleren en wijzigen</span><h2>Goed om vooraf te weten.</h2><div class="policy-card">${formatText(copy ? 'Kies je datum en bekijk bij de boekknop tot wanneer je kunt annuleren en wat je terugkrijgt.' : cancellationText(policy))}</div></section>
       </article>
       <aside class="booking-card" aria-label="${flexiblePolicy ? "Verblijf kiezen" : "Deal boeken"}"><div class="booking-price" ${flexiblePolicy ? 'hidden style="display:none"' : ""}><span>${!checking && original > price ? `<del>${escapeHtml(formatCurrency(original))}</del>` : ""}<strong>${checking ? "Laatst bekend: " : ""}${escapeHtml(formatCurrency(price))}</strong><small>${deal.max_guests > 1 ? `voor maximaal ${formatNumber(deal.max_guests)} personen` : "per boeking"}</small></span>${!checking && saving > 0 ? `<span class="booking-save">Bespaar ${escapeHtml(formatCurrency(saving))}</span>` : ""}</div>
-        ${checking ? '<p class="notice" role="status">We kunnen dit aanbod nu niet bevestigen. Je ziet de laatst bekende prijs. Controleer opnieuw voor een actuele prijs en boekmogelijkheid.</p><button id="retry-deal" class="button button-primary" type="button">Opnieuw controleren →</button><p><a href="/#deals">Bekijk andere deals</a></p>' : ''}
-        ${!checking && deal.source === "provider_sync" && deal.booking_enabled !== true ? '<p class="notice">Deze aanbieding is goedgekeurd. Boeken is binnenkort mogelijk.</p>' : ''}${checking ? '' : `<form id="booking-form" class="booking-form" ${flexiblePolicy ? 'hidden style="display:none"' : ""} novalidate><div class="booking-dates"><label>Check-in<input id="sd-checkin" name="checkin" type="date" required></label><label>Check-out<input id="sd-checkout" name="checkout" type="date" required></label></div><label>Aantal gasten<select id="sd-guests" name="guests">${Array.from({length:maxGuests},(_,i)=>`<option value="${i+1}">${i+1} ${i ? "gasten" : "gast"}</option>`).join("")}</select></label><div id="booking-message" class="booking-message" role="alert"></div><button id="sd-check-availability" class="button button-primary booking-submit" type="submit" ${deal.source === "provider_sync" && deal.booking_enabled !== true ? "disabled" : ""}>Bekijk beschikbaarheid & boek <span>→</span></button></form>`}
+        ${checking ? '<p class="notice" role="status">Je ziet de laatst bekende prijs. Controleer opnieuw of de kamer nog vrij is en wat je betaalt.</p><button id="retry-deal" class="button button-primary" type="button">Opnieuw controleren →</button><p><a href="/#deals">Bekijk andere deals</a></p>' : ''}
+        ${!checking && deal.source === "provider_sync" && deal.booking_enabled !== true ? '<p class="notice">Je kunt deze deal binnenkort boeken.</p>' : ''}${checking ? '' : `<form id="booking-form" class="booking-form" ${flexiblePolicy ? 'hidden style="display:none"' : ""} novalidate><div class="booking-dates"><label>Check-in<input id="sd-checkin" name="checkin" type="date" required></label><label>Check-out<input id="sd-checkout" name="checkout" type="date" required></label></div><label>Aantal gasten<select id="sd-guests" name="guests">${Array.from({length:maxGuests},(_,i)=>`<option value="${i+1}">${i+1} ${i ? "gasten" : "gast"}</option>`).join("")}</select></label><div id="booking-message" class="booking-message" role="alert"></div><button id="sd-check-availability" class="button button-primary booking-submit" type="submit" ${deal.source === "provider_sync" && deal.booking_enabled !== true ? "disabled" : ""}>Bekijk beschikbaarheid & boek <span>→</span></button></form>`}
         <div class="booking-assurances"><div><span>♢</span><p><strong>Veilig betalen via Stripe</strong><br>Je betaling wordt beveiligd verwerkt.</p></div><div><span>▱</span><p><strong>Direct je voucher</strong><br>Na betaling ontvang je de bevestiging per e-mail.</p></div><div><span>◇</span><p><strong>Transparante voorwaarden</strong><br>Geen onverwachte verplichte kosten achteraf.</p></div></div>${remaining !== null ? `<p class="availability${remaining <= 5 ? " is-low" : ""}"><span>●</span> Actuele voorraad: <strong>${formatNumber(remaining)} ${remaining === 1 ? "deal" : "deals"}</strong></p>` : ""}
       </aside></div>
     </div>${renderLightbox(title)}`;
@@ -560,7 +702,13 @@ function dealAmenityDetail(label, detail) {
         const sentences=value=>plain(value).split(/\n+|(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ])/u).map(s=>s.trim()).filter(Boolean);
         for(const change of offer.changes){
           if(change.field==='price')paragraph(change.label+':',formatCurrency(change.before)+' → '+formatCurrency(change.after));
-          else if(['room','board'].includes(change.field))paragraph(change.label+':',plain(change.before)+' → '+plain(change.after));
+          else if(['room','board','cancellation'].includes(change.field)){
+            const label=change.field==='room'?roomText:change.field==='board'?mealText:cancellationText;
+            const oldText=plain(change.before),newText=plain(change.after);
+            const before=label(oldText),after=label(newText);
+            // Do not conceal a supplier change if two labels happen to translate alike.
+            paragraph(change.label+':',before===after ? oldText+' → '+newText : before+' → '+after);
+          }
           else {
             const rows=value=>change.field==='local_fees'?(value||[]).map(f=>f.description+' — '+formatCurrency(f.amount)):change.field==='extras'?(value||[]).map(plain):sentences(value);
             const before=rows(change.before),after=rows(change.after);
@@ -670,7 +818,7 @@ function dealAmenityDetail(label, detail) {
     const price=card.querySelector('.booking-price');price.hidden=true;price.style.display='none';
     book.disabled=true;book.hidden=true;book.style.display='none';
     const ui=document.createElement('section');ui.className='sd-week-calendar';
-    ui.innerHTML=`<h2>Kies je verblijf</h2><p class="sd-week-room">${escapeHtml(deal.room)} · ${policy.guests} personen · ${escapeHtml(deal.board)}</p>
+    ui.innerHTML=`<h2>Kies je verblijf</h2><p class="sd-week-room">${escapeHtml(roomText(deal.room))} · ${policy.guests} personen · ${escapeHtml(mealText(deal.board))}</p>
       <section class="sd-quick-stays" hidden aria-label="Snel een verblijf kiezen"><h3>Snel een verblijf kiezen</h3><p class="sd-quick-intro">Recent gecontroleerde opties</p><div class="sd-quick-list"></div><small>Bij selectie controleren we de actuele prijs en beschikbaarheid opnieuw. Eventuele lokale kosten staan bij de optie.</small></section>
       <h3 class="sd-other-dates" hidden>Liever andere datums?</h3><div class="sd-stay-dates"><label class="sd-arrival-label">Inchecken</label><label class="sd-departure-label">Uitchecken</label></div><p class="sd-date-help">Kies je aankomst- en vertrekdatum. Meerdere nachten? Kies een latere uitcheckdatum.</p>
       <label for="sd-nights">Aantal nachten</label><div class="sd-night-stepper"><button type="button" data-step="-1" aria-label="Een nacht minder">−</button><input id="sd-nights" type="number" min="1" step="1" value="1" inputmode="numeric"><button type="button" data-step="1" aria-label="Een nacht meer">+</button></div>
@@ -702,7 +850,7 @@ function dealAmenityDetail(label, detail) {
       const o=r.options.find(validMottoOffer);if(!o)return;
       const local=o.local_fees.reduce((sum,f)=>sum+Math.round(f.amount*100),0)/100;
       const card=document.createElement('div');card.className='notice';
-      card.innerHTML='<h3>Wel beschikbaar: Rotterdam</h3><p>Motto by Hilton Rotterdam City Centre<br>4–5 december · 1 nacht · 2 volwassenen</p><p>'+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p><p><strong>'+cash(o.price+local)+' totaal voor twee</strong><br>'+cash(o.price)+' online · '+cash(local)+' ter plaatse</p><p>'+escapeHtml(o.cancellation)+'</p><a class="button button-primary" href="/deals/motto-by-hilton-rotterdam-city-centre-36">Bekijk dit alternatief →</a>';
+      card.innerHTML='<h3>Wel beschikbaar: Rotterdam</h3><p>Motto by Hilton Rotterdam City Centre<br>4–5 december · 1 nacht · 2 volwassenen</p><p>'+escapeHtml(roomText(o.room))+' · '+escapeHtml(mealText(o.board))+'</p><p><strong>'+cash(o.price+local)+' totaal voor twee</strong><br>'+cash(o.price)+' online · '+cash(local)+' ter plaatse</p><p>'+formatText(cancellationText(o.cancellation))+'</p><a class="button button-primary" href="/deals/motto-by-hilton-rotterdam-city-centre-36">Bekijk dit alternatief →</a>';
       result.append(card);
       setTimeout(()=>card.remove(),Math.max(0,r.valid_until-Date.now()));
     }
@@ -720,7 +868,7 @@ function dealAmenityDetail(label, detail) {
     // The picker and summary show the online price. Change checks compare the full stay total.
     function renderStaySummary(o, placeholder='Prijs controleren') {
       const fees=(o?.local_fees || []).filter(f=>f.amount>0).map(f=>{
-        const name=String(f.description || '').trim().replace(/^(?:city tax|tourist tax|tourism tax|toeristenbelasting)$/i,'toeristenbelasting');
+        const name=feeText(f.description).replace(/^(?:city tax|tourist tax|tourism tax|toeristenbelasting)$/i,'toeristenbelasting');
         return '<p style="margin:5px 0 0;overflow-wrap:anywhere;text-wrap:balance">+ '+escapeHtml(cash(f.amount))+' '+escapeHtml(name || 'lokale kosten')+', te betalen bij het hotel.</p>';
       }).join('');
       selection.innerHTML=`
@@ -752,7 +900,7 @@ function dealAmenityDetail(label, detail) {
       quick.hidden=!options.length;ui.querySelector('.sd-other-dates').hidden=fixedOptions||!options.length;
       const signature=JSON.stringify(options.map(r=>[r.checkin,r.checkout,r.status,r.options[0],selected===r.checkin&&departure.value===r.checkout,checkoutBusy]));
       if(signature!==quickSignature){quickSignature=signature;quickList.innerHTML=options.map(r=>{const o=r.options[0],count=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000),active=selected===r.checkin&&departure.value===r.checkout;
-        return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}><span><strong>${fixedOptions?periodLabel(r.checkin,r.checkout):dateLabel(r.checkin)+" – "+dateLabel(r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} personen</small>${(o?.local_fees||[]).map(f=>`<small>${escapeHtml(f.description)}: ${escapeHtml(cash(f.amount))} ter plaatse</small>`).join('')}</span><span class="sd-quick-price"><strong>${o?escapeHtml(cash(o.price)):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken')}</strong><small>${o?((o.local_fees||[]).some(f=>f.amount>0)?'online':'totaal'):''}</small></span><span aria-hidden="true">${active?'✓':'→'}</span></button>`;
+        return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}><span><strong>${fixedOptions?periodLabel(r.checkin,r.checkout):dateLabel(r.checkin)+" – "+dateLabel(r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} personen</small>${(o?.local_fees||[]).map(f=>`<small>${escapeHtml(feeText(f.description))}: ${escapeHtml(cash(f.amount))} ter plaatse</small>`).join('')}</span><span class="sd-quick-price"><strong>${o?escapeHtml(cash(o.price)):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken')}</strong><small>${o?((o.local_fees||[]).some(f=>f.amount>0)?'online':'totaal'):''}</small></span><span aria-hidden="true">${active?'✓':'→'}</span></button>`;
       }).join('');
         if(fixedOptions) observeStayView(quickList.querySelector('[data-quick-arrival]'));
       }
@@ -862,7 +1010,7 @@ function dealAmenityDetail(label, detail) {
       const offer = r.options?.[0];
       if (offer && validMottoOffer(offer)) {
         if (e.isTrusted && r.status==='available') prepareChoice(r);
-        result.innerHTML = '<details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(offer.cancellation)+'</p></details>';
+        result.innerHTML = '<details><summary>Wat als ik annuleer?</summary><p>'+formatText(cancellationText(offer.cancellation))+'</p></details>';
       }
     });
     function clearQuote(){quoteGeneration++;chosen=null;selectedOffer=null;rateRef=null;clearTimeout(expiry);book.hidden=true;book.style.display='none';book.disabled=true;result.textContent='';showBookingMessage('','info');}
@@ -986,11 +1134,11 @@ function dealAmenityDetail(label, detail) {
         deal={...deal,price:o.price,deal_price:o.price,room:o.room,board:o.board,cancellation_policy:o.cancellation,travel_period_start:r.checkin,travel_period_end:r.checkout,minimum_nights:r.nights,booking_enabled:true};
         if(mottoDecember) {
           result.innerHTML=
-            (delftDecember && o.room !== 'Comfort Room' ? '<p class="notice"><strong>Beschikbaar alternatief in hetzelfde hotel</strong><br>De Comfort Room kon niet worden bevestigd. Je kunt hieronder deze andere kamer kiezen voor dezelfde datums. De foto’s hierboven tonen de oorspronkelijke Comfort Room.</p>' : '')+
-            '<p><strong>'+escapeHtml(o.room)+'</strong> · '+escapeHtml(o.board)+'</p>'+
-            '<p>'+escapeHtml(o.cancellation.split('. ')[0])+'.</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
+            (delftDecember && o.room !== 'Comfort Room' ? '<p class="notice"><strong>Beschikbaar alternatief in hetzelfde hotel</strong><br>We konden de comfortkamer niet bevestigen. Je kunt hieronder deze andere kamer kiezen voor dezelfde datums. De foto’s hierboven tonen de oorspronkelijke Comfort Room.</p>' : '')+
+            '<p><strong>'+escapeHtml(roomText(o.room))+'</strong> · '+escapeHtml(mealText(o.board))+'</p>'+
+            '<p>'+escapeHtml(cancellationText(o.cancellation).split('\n')[0])+'</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+formatText(cancellationText(o.cancellation))+'</p></details>';
         } else {
-          result.innerHTML='<p>'+escapeHtml(o.room)+' · '+escapeHtml(o.board)+'</p><details><summary>Annuleringsvoorwaarden bekijken</summary><p>'+escapeHtml(o.cancellation)+'</p></details>';
+          result.innerHTML='<p>'+escapeHtml(roomText(o.room))+' · '+escapeHtml(mealText(o.board))+'</p><details><summary>Wat als ik annuleer?</summary><p>'+formatText(cancellationText(o.cancellation))+'</p></details>';
         }
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
@@ -1045,7 +1193,7 @@ function dealAmenityDetail(label, detail) {
       for(const node of ui.children)if(![quick,selection,check,result].includes(node)&&node.tagName!=='H2'&&!node.classList.contains('sd-week-room'))node.style.display='none';
       quick.querySelector('h3').textContent='Beschikbare verblijven';
       quick.querySelector('.sd-quick-intro').hidden=true;
-      quick.querySelector(':scope > small').textContent='Bij het boeken controleren we de prijs en beschikbaarheid opnieuw.';
+      quick.querySelector(':scope > small').textContent='Voor je betaalt, controleren we de prijs en of de kamer nog vrij is.';
       arrival.readOnly=true;departure.readOnly=true;renderQuickStays();
       const rows=quickOptions();
       const initial = campaignDates ? promotedChoice(rows,campaignDates) : initialFixedStay(rows, window.location.search);
@@ -1126,7 +1274,7 @@ function dealAmenityDetail(label, detail) {
         if(id!==generation)return;
         if(!validStayResult(result,Number(deal.id),checkin,checkout,policy.guests))throw new Error('Het antwoord past niet bij je gekozen verblijf. Controleer opnieuw.');
         if(result.status!=='available'){output.textContent=result.status==='unavailable'?'Geen passend aanbod voor deze datums. Kies andere datums.':'De prijs of beschikbaarheid is nog niet bevestigd. Probeer opnieuw.';return;}
-        output.innerHTML=`<p><strong>${result.nights} ${result.nights===1?'nacht':'nachten'} · ${policy.guests} personen</strong></p>`+result.options.map(o=>`<div class="policy-card"><strong>${escapeHtml(formatCurrency(o.price))} totaal</strong><p>${escapeHtml(o.room)} · ${escapeHtml(o.board)}</p><p>${escapeHtml(o.cancellation)}</p></div>`).join('')+'<p>Boeken is binnenkort mogelijk. Dit is een actuele prijscontrole, geen reservering.</p>';
+        output.innerHTML=`<p><strong>${result.nights} ${result.nights===1?'nacht':'nachten'} · ${policy.guests} personen</strong></p>`+result.options.map(o=>`<div class="policy-card"><strong>${escapeHtml(formatCurrency(o.price))} totaal</strong><p>${escapeHtml(roomText(o.room))} · ${escapeHtml(mealText(o.board))}</p><p>${formatText(cancellationText(o.cancellation))}</p></div>`).join('')+'<p>Boeken is binnenkort mogelijk. Dit is een actuele prijscontrole, geen reservering.</p>';
         if (continueToPayment) {
           const changes = mottoDifferences(displayedOption,o);
           if (changes.length && !await reviewHotelNotes('',{terms:o,changes},displayedOption)) return;
@@ -1309,7 +1457,7 @@ function checkoutDisplayedTerms(deal) {
     if (item.source === "provider_sync") return item.content_verified === true && Array.isArray(item.included_items) ? item.included_items.map(row => [true,row.icon,row.label,row.detail]) : [];
     return [[item.includes_breakfast === true,"☕","Ontbijt inbegrepen","Bij deze aanbieding"],[item.includes_wifi === true,"⌁","Wifi inbegrepen","Bij deze aanbieding"],[item.includes_parking === true,"P","Parkeren inbegrepen","Bij deze aanbieding"],[item.includes_late_checkout === true,"◷","Late check-out","Volgens de dealvoorwaarden"],[item.includes_welcome_drink === true,"◇","Welkomstdrankje","Bij deze aanbieding"]].filter(([active])=>active);
   }
-  function renderAmenity([,icon,title,subtitle]) { return `<div class="amenity"><span class="amenity-icon">${icon}</span><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(dealAmenityDetail(title,subtitle))}</small></div></div>`; }
+  function renderAmenity([,icon,title,subtitle]) { return `<div class="amenity"><span class="amenity-icon">${icon}</span><div><strong>${escapeHtml(icon==='▱' ? roomText(title) : facilityText(title))}</strong><small>${escapeHtml(dealAmenityDetail(title,icon==='▱' ? mealText(subtitle) : subtitle))}</small></div></div>`; }
   function getRemaining(item) { if (item.source === "provider_sync") return null; const direct=number(item.remaining_inventory??item.available_quantity??item.inventory); return direct===null?null:Math.max(0,direct); }
   function getCategory(item) { const raw=[item.category_slug,item.category?.slug,item.category?.name,item.category,item.deal_type,item.package_type,item.type].filter(v=>typeof v==="string").join(" ").toLowerCase(); if(/wellness|spa|sauna/.test(raw))return"wellness";if(/massage|beauty|behandeling/.test(raw))return"massage";if(/ticket|event|concert|festival/.test(raw))return"tickets";if(/attract|uitje|park|museum|activiteit/.test(raw))return"attraction";return"hotel"; }
   function formatCategory(value){return({hotel:"Hotel",wellness:"Wellness",massage:"Massage",tickets:"Tickets",attraction:"Attractie"})[value]||"Deal";}
