@@ -414,6 +414,11 @@
     observer.observe(node);
   }
   function bindDealEvents() {
+    try {
+      const seen = () => window.dispatchEvent(new Event('sd:hotel-rendered'));
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', seen, {once:true});
+      else seen();
+    } catch (_) { /* Optional measurement. */ }
     stopStayView();
     bindDealRetry();
     document.querySelectorAll("[data-photo]").forEach((button) => button.addEventListener("click", event => {
@@ -462,6 +467,7 @@
       journeyRequest=request;
       if (submittingAfterCheck) trackFunnel('autoCheckout',journey?.attempt_id);
       recordBookingJourney(journey,'started',request);
+      try { window.dispatchEvent(new Event('sd:checkout-start')); } catch (_) { /* Optional measurement. */ }
       let response = supplier ? await recoverSupplierCheckout(request) : await fetch(CONFIG.checkoutEndpoint, { method: "POST", mode: "cors", credentials: "omit", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(request) });
       failureStatus = response.status;
       failureCode = response.ok ? "CHECKOUT_RESPONSE" : "CHECKOUT_HTTP";

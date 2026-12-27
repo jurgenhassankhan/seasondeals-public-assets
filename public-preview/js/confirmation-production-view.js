@@ -21,6 +21,14 @@
     if (state === 'confirmed' && (data.schema_version !== 1 || data.environment !== 'production' || data.payment_status !== 'paid' || !b?.booking_reference)) state = 'unavailable';
     if (state === 'refunded' && (data.schema_version !== 1 || data.environment !== 'production' || data.payment_status !== 'refunded' || data.refund?.status !== 'full')) state = 'unavailable';
     const confirmed = state === 'confirmed';
+    if (confirmed && root.document && typeof b.booking_reference === 'string' && b.booking_reference.trim()) {
+      try {
+        const detail = {amount:b.amount, currency:b.currency, fingerprint:() => root.crypto.subtle.digest('SHA-256', new TextEncoder().encode('sd-meta-v1:'+b.booking_reference))};
+        const notify = () => root.dispatchEvent(new CustomEvent('sd:paid-confirmed', {detail}));
+        if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', notify, {once:true});
+        else notify();
+      } catch (_) { /* Measurement must not interrupt confirmation. */ }
+    }
     const paidAttention = state === 'needs_attention' && data.schema_version === 1 && data.environment === 'production' && data.payment_status === 'paid';
     const [title, message] = paidAttention ? ['Betaling ontvangen, reservering nog niet bevestigd', 'We controleren je reservering. Boek of betaal niet opnieuw. Je kunt hier de status opnieuw bekijken of contact opnemen met onze klantenservice.'] : copy[state];
     const row = (label, value) => `<div class="confirmation-row"><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`;
