@@ -198,8 +198,10 @@
   let dealRetry;
   let renderedDeal = null;
   let stayCapability = null;
+  // A background tab can start hidden. Resume the deferred first load once.
+  let initialLoadDeferred = false;
   document.addEventListener('visibilitychange',()=>{
-    if (!document.hidden && deal?.price_is_current === false) loadDeal();
+    if (!document.hidden && (initialLoadDeferred || deal?.price_is_current === false)) loadDeal();
   });
 
   if (!dealId) return showError("Geen deal geselecteerd", "Open een deal via de SeasonDeals-homepage om alle informatie te bekijken.");
@@ -209,7 +211,11 @@
     if (dealLoading) return;
     if (checkoutBusy) { clearTimeout(dealRetry); dealRetry=setTimeout(loadDeal,15000); return; }
     clearTimeout(dealRetry);
-    if (document.hidden) return;
+    if (document.hidden) {
+      if (!deal) initialLoadDeferred = true;
+      return;
+    }
+    initialLoadDeferred = false;
     dealLoading = true;
     const previousDeal = deal;
     let pendingDeal=previousDeal;
