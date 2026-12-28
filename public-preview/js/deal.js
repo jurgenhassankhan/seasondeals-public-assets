@@ -196,6 +196,7 @@
   let delftDecember = Number(dealId) === 41;
   const promoArrival = '2026-12-04', promoDeparture = '2026-12-05';
   let selectedOffer = null;
+  let reviewStayInline = null;
   let rateRef = null;
   function validMottoOffer(o) {
     return o && [o.room,o.board,o.cancellation].every(v=>typeof v==='string' && v.trim()) &&
@@ -621,7 +622,7 @@
         }
         if (!notes && !changed && !staleQuote) break;
         if (reviews >= 4) {
-          await reviewHotelNotes('Het aanbod blijft wijzigen. Sluit dit venster en controleer opnieuw.', null, null, true);
+          await reviewHotelNotes('Het aanbod blijft wijzigen. Controleer opnieuw.', null, null, true);
           throw checkoutCustomerError('Controleer de beschikbaarheid opnieuw.', 'changed');
         }
         let ack;
@@ -652,7 +653,7 @@
           failureCode = null;
           const updated = await refreshedFixedDeal(request, displayedDeal, mottoDecember || ['free-calendar','fixed-options'].includes(stayCapability?.mode));
           if (!updated) {
-            await reviewHotelNotes('Het hotel kan de actuele prijs en voorwaarden voor dit verblijf nog niet bevestigen. Sluit dit venster om terug te gaan naar de deal.', null, null, true);
+            await reviewHotelNotes('Het hotel kan de actuele prijs en voorwaarden voor dit verblijf nog niet bevestigen.', null, null, true);
             throw checkoutCustomerError('Het actuele aanbod is nog niet bevestigd.', 'changed');
           }
           const changes = fixedDealChanges(displayedDeal, updated);
@@ -786,11 +787,21 @@
         offer={...offer,changes};
         if(!changes.length){resolve(true);return;}
       }
-      const dialog=document.createElement('dialog');
-      dialog.setAttribute('aria-labelledby','sd-hotel-notes-title');
-      dialog.style.cssText='width:min(380px,calc(100vw - 32px));max-height:60vh;padding:18px;border:1px solid #ddd7ce;border-radius:14px;color:#042821;background:#fffdf8;box-sizing:border-box';
-      const title=document.createElement('h2');title.id='sd-hotel-notes-title';title.textContent='Dit is gewijzigd';title.style.cssText='font-size:22px;line-height:1.25;margin:0 0 14px';
-      const notes=document.createElement('div');notes.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.5;max-height:30vh;overflow:auto';
+      const form=document.getElementById('booking-form');
+      const book=document.getElementById('sd-check-availability');
+      const selection=form?.querySelector('.sd-week-selection:not([hidden])');
+      if(!form || !book || !form.isConnected){resolve(false);return;}
+      const panel=document.createElement('section');
+      panel.className='sd-inline-review';
+      panel.setAttribute('aria-label','Controleer je verblijf');
+      panel.style.cssText='margin-top:12px;min-width:0;color:#042821;font-size:14px;line-height:1.45;overflow-wrap:anywhere';
+      const notes=document.createElement('div');
+      notes.style.whiteSpace='pre-wrap';
+      const stayFields=['room','board','price','local_fees','cancellation'];
+      const useSummary=selection && reviewStayInline && validMottoOffer(selectedStay) && validMottoOffer(offer?.terms)
+        && offer.changes.some(c=>stayFields.includes(c.field));
+      const stayReview=useSummary?offer:null;
+      if(useSummary)offer={...offer,changes:offer.changes.filter(c=>!stayFields.includes(c.field))};
       const dutch=value=>plain(value)
         .replace(/Early check out will attract full cancellation charge unless otherwise specified/gi,'Bij eerder vertrek worden de volledige annuleringskosten berekend, tenzij anders vermeld.')
         .replace(/Breakfast can be booked additionally and is offered for/gi,'Ontbijt is optioneel bij te boeken voor')
@@ -859,14 +870,42 @@
           }
         }
       }else notes.textContent=dutch(raw);
-      const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin-top:16px';
-      const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Terug';cancel.className='button';
-      const next=document.createElement('button');next.type='button';next.textContent='Akkoord, naar betalen';next.className='button button-primary';
-      const finish=accepted=>{dialog.close();dialog.remove();resolve(accepted);};
-      cancel.addEventListener('click',()=>finish(false));next.addEventListener('click',()=>finish(true));
-      dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
-      if (informationOnly) actions.append(cancel); else actions.append(cancel,next);
-      dialog.append(title,notes,actions);document.body.append(dialog);dialog.showModal();cancel.focus();
+      const actions=document.createElement('div');
+      actions.style.cssText='display:grid;gap:8px;margin-top:10px';
+      const cancel=document.createElement('button');
+      cancel.type='button';cancel.textContent=informationOnly?'Verder':'Terug';
+      cancel.style.cssText='background:none;border:0;text-decoration:underline;color:#073f35;padding:9px;cursor:pointer';
+      const next=document.createElement('button');
+      next.type='button';next.textContent='Akkoord en naar betalen →';
+      next.className='button button-primary booking-submit';
+      next.style.cssText='background:#073f35!important;color:white!important;width:100%;white-space:normal';
+      const restore=useSummary?reviewStayInline(selectedStay,stayReview.terms,next):null;
+      const hidden=book.hidden,display=book.style.display;
+      const message=document.getElementById('booking-message');
+      const wasHidden=message?.hidden;
+      book.hidden=true;book.style.display='none';
+      if(message)message.hidden=true;
+      const start=performance.now();
+      const finish=accepted=>{
+        if(!panel.isConnected)return;
+        panel.remove();
+        if(restore)restore();
+        book.hidden=hidden;book.style.display=display;
+        if(message)message.hidden=wasHidden;
+        resolve(accepted);
+      };
+      cancel.addEventListener('click',()=>finish(false));
+      next.addEventListener('click',()=>{if(performance.now()-start>=500)finish(true);});
+      panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(false);}});
+      if(!informationOnly)actions.append(next);
+      actions.append(cancel);
+      if(notes.textContent.trim())panel.append(notes);
+      panel.append(actions);
+      if(selection)selection.append(panel);else book.before(panel);
+      panel.tabIndex=-1;
+      panel.focus({preventScroll:true});
+      (selection||panel).scrollIntoView({block:'nearest',behavior:'instant'});
+      if(panel.getBoundingClientRect().height>window.innerHeight)panel.scrollIntoView({block:'start',behavior:'instant'});
     });
   }
 
@@ -1072,19 +1111,50 @@
     // Never submit an order or start a payment here. The checkout still revalidates.
     let warmTimer, warmQuote;
     let priceVisibleAt=0;
-    function priceNotice(displayedOption,total,button) {
-      const previous=stayTotal(displayedOption);
-      const summary=selection.querySelector('.sd-prices');
-      const notice=document.createElement('p');
+    // SD-BOEKINGSBLOK-20261228-C. Reuse the current stay and button for all changes.
+    function showStayChanges(before,after,button) {
+      const changes=mottoDifferences(before,after);
+      const fields=changes.filter(c=>!['price','local_fees'].includes(c.field));
+      const notice=document.createElement('div');
+      notice.className='sd-stay-changes';
       notice.setAttribute('role','status');
-      notice.style.cssText='font-size:14px;line-height:1.4;margin:8px 0 0';
-      notice.textContent=previous!==total
-        ? 'Totaalprijs gewijzigd van '+cash(previous)+' naar '+cash(total)+'.'
-        : 'De verdeling tussen online en ter plaatse betalen is gewijzigd.';
-      summary.after(notice);
+      notice.style.cssText='font-size:13px;line-height:1.45;margin:8px 0;overflow-wrap:anywhere';
+      const previous=stayTotal(before),total=stayTotal(after);
+      const messages=[];
+      if (fields.length) messages.push('Gewijzigd: '+fields.map(c=>c.label.toLowerCase()).join(', ')+'.');
+      if (previous!==total) messages.push('Totaalprijs gewijzigd van '+cash(previous)+' naar '+cash(total)+'.');
+      else if (before.price!==after.price) messages.push('De verdeling tussen online en ter plaatse betalen is gewijzigd.');
+      else if (changes.some(c=>c.field==='local_fees')) messages.push('De lokale kosten zijn aangepast.');
+      notice.textContent=messages.join(' ');
+      if (fields.length) {
+        const details=document.createElement('details'),label=document.createElement('summary');
+        label.textContent='Bekijk de verschillen';
+        label.style.cursor='pointer';
+        details.append(label);
+        for (const change of changes) {
+          if (change.field==='price') continue;
+          const line=document.createElement('p');
+          const format=change.field==='room'?roomText:change.field==='board'?mealText:change.field==='cancellation'?cancellationText:
+            fees=>fees.map(f=>feeText(f.description)+' '+cash(f.amount)).join(', ')||cash(0);
+          const old=format(change.before),now=format(change.after);
+          line.textContent=change.label+': '+(old===now && typeof change.before==='string'?change.before+' → '+change.after:old+' → '+now);
+          details.append(line);
+        }
+        notice.append(details);
+      }
+      selection.querySelector('.sd-prices').after(notice);
       button.textContent='Akkoord en naar betalen →';
-      trackFunnel('price');
+      priceVisibleAt=performance.now();
+      if(changes.some(c=>c.field==='price'||c.field==='local_fees'))trackFunnel('price');
     }
+    // A later hotel response can also change the final stay. Render it in place
+    // while checkout is paused, restoring the selection on back or expiry.
+    reviewStayInline=(before,after,button)=>{
+      const original=Array.from(selection.childNodes);
+      renderStaySummary(after);
+      showStayChanges(before,after,button);
+      return ()=>selection.replaceChildren(...original);
+    };
     // SD-REUSE-20261215. Keep five seconds for transfer and the final hotel check.
     function reuseUntil(r) {
       return Math.min(r.valid_until,r.checked_at+60000)-5000;
@@ -1123,15 +1193,14 @@
           const before=entry(selected)?.options?.[0], after=answer.options[0];
           if (!validMottoOffer(before) || !validMottoOffer(after)) return;
           const changes=mottoDifferences(before,after);
-          if (!changes.length || changes.some(c=>c.field!=='price' && c.field!=='local_fees')) return;
+          if (!changes.length) return;
           const details=result.innerHTML;
           cache.set(signature,answer);
           selectDay(selected);
           result.innerHTML=details;
-          priceNotice(before,stayTotal(after),check);
-          priceVisibleAt=performance.now();
+          showStayChanges(before,after,check);
         });
-      },preview?0:180);
+      },0);
     }
     async function selectedQuote(day, generationAtClick) {
       clearTimeout(warmTimer);
@@ -1284,7 +1353,6 @@
         chosen=r;cache.set(key(d),r);renderDays();
         if(mottoDecember || fixedOptions)selectedOffer=o;
         if(fixedOptions && !r.cached && !r.indicative && typeof r.rate_ref==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(r.rate_ref)) rateRef={id:r.rate_ref,checkin:r.checkin,checkout:r.checkout,guests:r.guests,until:reuseUntil(r)};
-        const total=stayTotal(o);
         renderStaySummary(o);
         deal={...deal,price:o.price,deal_price:o.price,room:o.room,board:o.board,cancellation_policy:o.cancellation,travel_period_start:r.checkin,travel_period_end:r.checkout,minimum_nights:r.nights,booking_enabled:true};
         result.innerHTML=mottoDecember && delftDecember && o.room !== 'Comfort Room'
@@ -1292,13 +1360,13 @@
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
           const changes = mottoDifferences(displayedOption,o);
-          // SD-INLINE-20261215. A new total needs a deliberate click, never automatic acceptance.
-          if (fixedOptions && changes.length && changes.every(c=>c.field==='price'||c.field==='local_fees')) {
-            priceNotice(displayedOption,total,book);
+          // Never advance automatically after any material change.
+          if (changes.length) {
+            showStayChanges(displayedOption,o,book);
+            selection.scrollIntoView({block:'nearest',behavior:'instant'});
             book.focus({preventScroll:true});
             book.scrollIntoView({block:'nearest',behavior:'instant'});
           } else {
-            if (changes.length && !await reviewHotelNotes('',{terms:o,changes},displayedOption)) return;
             if (id===quoteGeneration && r.valid_until>Date.now()) {
               // No click on the hidden submit button: Webflow's click handler won't see requestSubmit.
               submittingAfterCheck=true;
@@ -1310,7 +1378,7 @@
       }catch(e){if(id===quoteGeneration){trackFunnel('checkError');result.textContent=fixedOptions?'Probeer het over een moment opnieuw.':e.message;await showHotelAlternative(id);}}
       finally{if(id===quoteGeneration)check.disabled=fixedOptions&&entry(selected)?.status==='unavailable';}
     });
-    form.addEventListener('submit',e=>{if(!chosen||chosen.checkin!==arrival.value||chosen.checkout!==departure.value||chosen.valid_until<=Date.now()){e.preventDefault();e.stopImmediatePropagation();clearQuote();check.hidden=false;result.textContent='Controleer eerst de actuele prijs voor je gekozen verblijf.';}},true);
+    form.addEventListener('submit',e=>{if(book.textContent==='Akkoord en naar betalen →' && performance.now()-priceVisibleAt<500){e.preventDefault();e.stopImmediatePropagation();return;}if(!chosen||chosen.checkin!==arrival.value||chosen.checkout!==departure.value||chosen.valid_until<=Date.now()){e.preventDefault();e.stopImmediatePropagation();clearQuote();check.hidden=false;result.textContent='Controleer eerst de actuele prijs voor je gekozen verblijf.';}},true);
     renderDays();
     if (mottoDecember || fixedOptions) {
       form.addEventListener('sd-quote-unconfirmed', () => {
@@ -1369,7 +1437,7 @@
           },600);
         },{threshold:0.5});
         stopPreview=()=>{clearTimeout(dwell);observer.disconnect();stopPreview=()=>{};};
-        observer.observe(quickList);
+        observer.observe(firstOption||quickList);
       }
       // Keyboard and pointer intent also work when the observer isn't available.
       function prepareDefault(e) {
