@@ -135,7 +135,7 @@
     setMeta("og:site_name", "SeasonDeals", "property");
     setMetaIfMissing("og:description", "Ontdek exclusieve deals voor hotels, wellness, massages, evenementen en attracties bij SeasonDeals.", "property");
     setMeta("twitter:card", "summary_large_image");
-    setMeta("twitter:description", "Hot offers, cool prices voor hotels, wellness, massages, evenementen en attracties.");
+    setMeta("twitter:description", "Zorgvuldig gekozen uitjes voor twee, met oog voor kwaliteit en prijs.");
 
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     const isDevelopmentPage = path === "/new-website" || path.includes("/public-preview");
@@ -1053,9 +1053,9 @@ function setupWeekendtip(){
       <img src="https://images.unsplash.com/photo-1783179658994-710878cec3c4?w=1400&amp;q=85&amp;fit=crop&amp;fm=jpg" alt="De avond valt aan de Zeeuwse kust" loading="${intro ? "eager" : "lazy"}" decoding="async">
       <div>
         <span class="kicker orange">${intro ? "Waarom we begonnen" : "Over SeasonDeals"}</span>
-        <h2 id="sd-story-title">Een nachtje weg moet kunnen.</h2>
-        <p>Een lange wandeling over het strand, samen uit eten en de volgende ochtend nog even blijven liggen. Daar wil je toch geen maanden voor hoeven sparen?</p>
-        <p>Daarom zijn we met SeasonDeals begonnen. We zoeken hotelkamers op datums waarop je voordelig samen weg kunt. We laten zien wat je krijgt, wat je betaalt en bij wie je terechtkunt als je een vraag hebt.</p>
+        <h2 id="sd-story-title">Een nachtje weg dat bij jullie past.</h2>
+        <p>Een hotel aan zee waar je na het ontbijt zo het strand op loopt. Of een kamer in de stad, op loopafstand van dat ene restaurant. Juist die details maken een nachtje weg bijzonder.</p>
+        <p>Daarom kiezen we onze uitjes voor twee met zorg. We kijken naar de kwaliteit van het verblijf en wat je voor je geld krijgt. Je ziet vooraf wat is inbegrepen en welke kosten je eventueel nog ter plaatse betaalt.</p>
         ${intro ? '<p><strong>Team SeasonDeals</strong></p>' : '<a href="/over-ons">Maak kennis met SeasonDeals →</a>'}
       </div>`;
     if (intro) intro.replaceWith(story);
