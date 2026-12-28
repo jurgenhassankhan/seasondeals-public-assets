@@ -393,7 +393,7 @@
 .booking-card.sd-booking .booking-form>*{min-width:0}
 .booking-card.sd-booking .booking-message:empty,.booking-card.sd-booking [hidden]{display:none!important}
 .booking-card.sd-booking .sd-quick-price{max-width:45%;overflow-wrap:anywhere}
-.booking-card.sd-booking .sd-quick-price small{font-size:11px;font-weight:700;color:#284f44}
+.booking-card.sd-booking .sd-stay-total{border-top:1px solid #e6ded1;padding-top:7px;font-weight:700}
 .booking-card.sd-booking .sd-week-summary-total{flex-wrap:wrap}
 .booking-card.sd-booking .sd-money{flex-wrap:wrap}
 .booking-card.sd-booking .sd-money>span:last-child,.booking-card.sd-booking .sd-week-summary-total>strong{margin-left:auto}
@@ -1010,8 +1010,8 @@
     function stayTotal(o){
       return (Math.round(o.price*100)+(o.local_fees||[]).reduce((sum,f)=>sum+Math.round(f.amount*100),0))/100;
     }
-    // Display the online charge separately. stayTotal is still used for comparison
-    // and for the all-in amount in the picker when a local payment is due.
+    // SD-BOEKINGSBLOK-20261228-B. Date choices show only the online payment.
+    // The full price belongs with the selected stay and price-change confirmation.
     function renderStaySummary(o, placeholder='Prijs controleren') {
       const known=Array.isArray(o?.local_fees) && o.local_fees.every(f=>f && f.currency==='EUR' && Number.isFinite(f.amount) && f.amount>=0);
       const local=known?o.local_fees.reduce((sum,f)=>sum+Math.round(f.amount*100),0)/100:null;
@@ -1030,6 +1030,7 @@
         <div class="sd-prices">
           <div class="sd-week-summary-total"><span>Online te betalen</span><strong>${escapeHtml(o?cash(o.price):placeholder)}</strong></div>
           ${o?`<div class="sd-money"><span>Bij het hotel te betalen</span><span>${known?escapeHtml(cash(local)):'Nog te controleren'}</span></div>`:''}
+          ${known && local>0?`<div class="sd-money sd-stay-total"><span>Totaal verblijf</span><span>${escapeHtml(cash(stayTotal(o)))}</span></div>`:''}
         </div>
         ${stay?stayCancellation(o):''}`;
       selection.hidden=false;
@@ -1050,11 +1051,10 @@
       quick.hidden=!options.length;ui.querySelector('.sd-other-dates').hidden=fixedOptions||!options.length;
       const signature=JSON.stringify(options.map(r=>[r.checkin,r.checkout,r.status,r.options[0],selected===r.checkin&&departure.value===r.checkout,checkoutBusy]));
       if(signature!==quickSignature){quickSignature=signature;quickList.innerHTML=options.map(r=>{const o=r.options[0],count=Math.round((Date.parse(r.checkout)-Date.parse(r.checkin))/86400000),active=selected===r.checkin&&departure.value===r.checkout;
-        const localDue=o?.local_fees?.some(f=>f.amount>0);
         const price=o?escapeHtml(cash(o.price)):(r.status==='unavailable'?'Uitverkocht':'Prijs bekijken');
         return `<button type="button" class="sd-quick-option ${active?'is-selected':''}" data-quick-arrival="${r.checkin}" data-quick-departure="${r.checkout}" aria-pressed="${active}" ${checkoutBusy||r.status==='unavailable'?'disabled':''}>
           <span><strong>${periodLabel(r.checkin,r.checkout)}</strong><small>${count} ${count===1?'nacht':'nachten'} · ${policy.guests} ${policy.guests===1?'persoon':'personen'}</small></span>
-          <span class="sd-quick-price"><strong>${price}</strong>${localDue?'<small>'+escapeHtml(cash(stayTotal(o)))+' totaal</small>':''}</span>
+          <span class="sd-quick-price"><strong>${price}</strong></span>
           <span class="sd-mark" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l4 4L19 6"/></svg></span></button>`;
       }).join('');
         if(fixedOptions) observeStayView(quickList.querySelector('[data-quick-arrival]'));
@@ -1074,7 +1074,7 @@
     let priceVisibleAt=0;
     function priceNotice(displayedOption,total,button) {
       const previous=stayTotal(displayedOption);
-      const summary=selection.querySelector('.sd-week-summary-total');
+      const summary=selection.querySelector('.sd-prices');
       const notice=document.createElement('p');
       notice.setAttribute('role','status');
       notice.style.cssText='font-size:14px;line-height:1.4;margin:8px 0 0';
@@ -1176,9 +1176,9 @@
       label.textContent=dateLabel(start)+' – '+dateLabel(dateAdd(start,6));
       ui.querySelector('[data-week="-1"]').disabled=start<=policy.start||checkoutBusy;
       ui.querySelector('[data-step="-1"]').disabled=nights<=1||checkoutBusy;
-      ui.querySelector('.sd-week-basis').textContent=`Totaal voor ${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen. Indicatieve prijzen inclusief bekende lokale kosten.`;
-      days.innerHTML=Array.from({length:7},(_,i)=>{const d=dateAdd(start,i),r=entry(d),available=r?.status==='available',unavailable=r?.status==='unavailable',weekday=new Intl.DateTimeFormat('nl-NL',{weekday:'short',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z')),amount=available?cash(stayTotal(r.options[0])):unavailable?'—':pendingDays.has(key(d))?'Laden':failures.has(key(d))?'Opnieuw':'…';
-        return `<button type="button" class="sd-week-day ${available?'is-available':unavailable?'is-unavailable':'is-unknown'} ${selected===d?'is-selected':''}" data-day="${d}" aria-pressed="${selected===d}" aria-label="${escapeAttribute(weekday+' '+dateLabel(d)+', '+(available?amount+' totaal':unavailable?'geen passend aanbod':pendingDays.has(key(d))?'prijs ophalen':failures.has(key(d))?'controle niet gelukt':'nog te controleren'))}" ${unavailable&&r.valid_until>Date.now()||checkoutBusy?'disabled':''}><span>${weekday}</span><strong>${Number(d.slice(-2))}</strong><small>${amount}</small>${available?'<span class="sd-week-tick" aria-hidden="true">✓</span>':''}</button>`;
+      ui.querySelector('.sd-week-basis').textContent=`Online te betalen voor ${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} ${policy.guests===1?'persoon':'personen'}. Indicatieve prijzen.`;
+      days.innerHTML=Array.from({length:7},(_,i)=>{const d=dateAdd(start,i),r=entry(d),available=r?.status==='available',unavailable=r?.status==='unavailable',weekday=new Intl.DateTimeFormat('nl-NL',{weekday:'short',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z')),amount=available?cash(r.options[0].price):unavailable?'—':pendingDays.has(key(d))?'Laden':failures.has(key(d))?'Opnieuw':'…';
+        return `<button type="button" class="sd-week-day ${available?'is-available':unavailable?'is-unavailable':'is-unknown'} ${selected===d?'is-selected':''}" data-day="${d}" aria-pressed="${selected===d}" aria-label="${escapeAttribute(weekday+' '+dateLabel(d)+', '+(available?amount+' online te betalen':unavailable?'geen passend aanbod':pendingDays.has(key(d))?'prijs ophalen':failures.has(key(d))?'controle niet gelukt':'nog te controleren'))}" ${unavailable&&r.valid_until>Date.now()||checkoutBusy?'disabled':''}><span>${weekday}</span><strong>${Number(d.slice(-2))}</strong><small>${amount}</small>${available?'<span class="sd-week-tick" aria-hidden="true">✓</span>':''}</button>`;
       }).join('');
     }
     async function request(d,calendar){
