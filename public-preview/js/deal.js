@@ -62,6 +62,24 @@
     const which = repeated ? (date.getUTCHours()===0 ? 'Nederlandse zomertijd' : 'Nederlandse wintertijd') : 'Nederlandse tijd';
     return day+' om '+clock+' uur ('+which+')';
   }
+  // SD-TRUST-20261228. Only highlight a verified full refund for this exact price.
+  let lastPolicy, lastPolicyText;
+  function stayCancellation(o, now=Date.now()) {
+    const raw=String(o.cancellation||'').trim();
+    if (!raw) return '';
+    if (raw!==lastPolicy) { lastPolicyText=cancellationText(raw); lastPolicy=raw; }
+    const match=raw.match(cutoffPattern), text=lastPolicyText;
+    const cutoff=match?Date.parse(match[1].replace(' ','T')+'Z'):0;
+    const complete=match && raw!==text && text.startsWith('Gratis annuleren vóór ') &&
+      Number(match[2].replace(/[.,]/g,''))===Math.round(o.price*100);
+    const free=complete && cutoff>now;
+    const noRefund=raw===exactNoRefund || /^(niet[- ]restitueerbaar|non[- ]refundable)\.?$/i.test(raw);
+    const lines=text.split('\n');
+    const title=free?lines[0].split('. Dan krijg je')[0]:noRefund?'Niet terugbetaalbaar':complete&&cutoff<=now?'De termijn voor gratis annuleren is verstreken.':'Annuleringsvoorwaarden';
+    const detail=free?lines.slice(0,2).join(' ').slice(title.length+2):noRefund?text:'';
+    const more=noRefund?'':'<details'+(free?'':' open')+'><summary style="cursor:pointer;text-decoration:underline">'+(free?'Alle voorwaarden':'Bekijk de voorwaarden')+'</summary><div style="padding-top:6px">'+formatText(complete&&cutoff<=now?lines.slice(1).join('\n'):text)+'</div></details>';
+    return '<div class="sd-stay-terms" style="display:block;flex-basis:100%;margin:12px 0 0;padding:12px 14px;border-radius:12px;text-align:left;overflow-wrap:anywhere;font-size:14px;line-height:1.45;background:'+(free?'#edf7f0;color:#0b5946':'#f6f5f0;color:#263d38')+'"><strong style="display:block;color:inherit;font:inherit;font-weight:700">'+escapeHtml(title)+'</strong>'+(detail?'<div style="margin:3px 0">'+escapeHtml(detail)+'</div>':'')+more+'</div>';
+  }
   function cancellationText(value) {
     const raw = String(value || '').trim();
     if (raw === exactNoRefund) return 'Annuleer je of kom je niet opdagen? Dan krijg je niets terug van het bedrag dat je online hebt betaald.';
@@ -97,6 +115,7 @@
     const raw = String(value || '').trim();
     if (/^(city tax|tourist tax|tourism tax|toeristenbelasting)$/i.test(raw)) return 'Toeristenbelasting';
     if (/^other taxes and fees$/i.test(raw)) return 'Overige belastingen en toeslagen';
+    if (/^mandatory tax$/i.test(raw)) return 'Verplichte belasting';
     if (/^resort fee$/i.test(raw)) return 'Resorttoeslag';
     return raw;
   }
@@ -337,7 +356,7 @@
       <aside class="booking-card" aria-label="${flexiblePolicy ? "Verblijf kiezen" : "Deal boeken"}"><div class="booking-price" ${flexiblePolicy ? 'hidden style="display:none"' : ""}><span>${!checking && original > price ? `<del>${escapeHtml(formatCurrency(original))}</del>` : ""}<strong>${checking ? "Laatst bekend: " : ""}${escapeHtml(formatCurrency(price))}</strong><small>${deal.max_guests > 1 ? `voor maximaal ${formatNumber(deal.max_guests)} personen` : "per boeking"}</small></span>${!checking && saving > 0 ? `<span class="booking-save">Bespaar ${escapeHtml(formatCurrency(saving))}</span>` : ""}</div>
         ${checking ? '<p class="notice" role="status">Je ziet de laatst bekende prijs. Controleer opnieuw of de kamer nog vrij is en wat je betaalt.</p><button id="retry-deal" class="button button-primary" type="button">Opnieuw controleren →</button><p><a href="/#deals">Bekijk andere deals</a></p>' : ''}
         ${!checking && deal.source === "provider_sync" && deal.booking_enabled !== true ? '<p class="notice">Je kunt deze deal binnenkort boeken.</p>' : ''}${checking ? '' : `<form id="booking-form" class="booking-form" ${flexiblePolicy ? 'hidden style="display:none"' : ""} novalidate><div class="booking-dates"><label>Check-in<input id="sd-checkin" name="checkin" type="date" required></label><label>Check-out<input id="sd-checkout" name="checkout" type="date" required></label></div><label>Aantal gasten<select id="sd-guests" name="guests">${Array.from({length:maxGuests},(_,i)=>`<option value="${i+1}">${i+1} ${i ? "gasten" : "gast"}</option>`).join("")}</select></label><div id="booking-message" class="booking-message" role="alert"></div><button id="sd-check-availability" class="button button-primary booking-submit" type="submit" ${deal.source === "provider_sync" && deal.booking_enabled !== true ? "disabled" : ""}>Bekijk beschikbaarheid & boek <span>→</span></button></form>`}
-        <div class="booking-assurances"><div><span>♢</span><p><strong>Veilig betalen via Stripe</strong><br>Je betaling wordt beveiligd verwerkt.</p></div><div><span>▱</span><p><strong>Direct je voucher</strong><br>Na betaling ontvang je de bevestiging per e-mail.</p></div><div><span>◇</span><p><strong>Transparante voorwaarden</strong><br>Geen onverwachte verplichte kosten achteraf.</p></div></div>${remaining !== null ? `<p class="availability${remaining <= 5 ? " is-low" : ""}"><span>●</span> Actuele voorraad: <strong>${formatNumber(remaining)} ${remaining === 1 ? "deal" : "deals"}</strong></p>` : ""}
+        ${flexiblePolicy ? "<div class=\"booking-assurances\"><div><span aria-hidden=\"true\">♢</span><p><strong>Veilig betalen via Stripe</strong><br>Bij Stripe vul je de naam van de hoofdgast in en kies je hoe je betaalt.</p></div><div><span aria-hidden=\"true\">▱</span><p><strong>Bevestiging en voucher</strong><br>Na betaling en bevestiging door het hotel ontvang je beide per e-mail.</p></div><div><span aria-hidden=\"true\">✉</span><p style=\"min-width:0;overflow-wrap:anywhere\"><strong>Hulp nodig?</strong><br><a href=\"mailto:klantenservice@seasondeals.nl\" style=\"color:#0e5849;text-decoration:underline\">klantenservice@seasondeals.nl</a></p></div></div>" : `<div class="booking-assurances"><div><span>♢</span><p><strong>Veilig betalen via Stripe</strong><br>Je betaling wordt beveiligd verwerkt.</p></div><div><span>▱</span><p><strong>Direct je voucher</strong><br>Na betaling ontvang je de bevestiging per e-mail.</p></div><div><span>◇</span><p><strong>Transparante voorwaarden</strong><br>Geen onverwachte verplichte kosten achteraf.</p></div></div>`}${remaining !== null ? `<p class="availability${remaining <= 5 ? " is-low" : ""}"><span>●</span> Actuele voorraad: <strong>${formatNumber(remaining)} ${remaining === 1 ? "deal" : "deals"}</strong></p>` : ""}
       </aside></div>
     </div>${renderLightbox(title)}`;
     setDateLimits(travelStart, travelEnd);
@@ -841,6 +860,10 @@
       <small class="sd-week-basis"></small><p class="sd-week-status" role="status" aria-live="polite"></p><button class="sd-week-retry" type="button" hidden>Controleer resterende dagen</button>
       <div class="sd-week-selection" hidden></div><button type="button" id="sd-flex-price-check" class="button button-primary booking-submit" hidden>Controleer prijs en beschikbaarheid</button><div class="sd-week-result" role="status" aria-live="polite"></div>`;
     form.prepend(ui);
+    for (const button of [book,ui.querySelector('#sd-flex-price-check')]) {
+      button.style.setProperty('background','#073f35','important');
+      button.style.setProperty('color','#fff','important');
+    }
     ui.querySelector(".sd-arrival-label").append(arrival);ui.querySelector(".sd-departure-label").append(departure);
     const nightsInput=ui.querySelector('#sd-nights'),startInput=ui.querySelector('#sd-week-start'),days=ui.querySelector('.sd-week-days'),label=ui.querySelector('.sd-week-label'),status=ui.querySelector('.sd-week-status'),retry=ui.querySelector('.sd-week-retry'),selection=ui.querySelector('.sd-week-selection'),check=ui.querySelector('#sd-flex-price-check'),result=ui.querySelector('.sd-week-result');
     const endpoint=CONFIG.dealsEndpoint.replace(/\/deals$/,'/supplier/production/stay-options');
@@ -883,8 +906,10 @@
         const name=feeText(f.description).replace(/^(?:city tax|tourist tax|tourism tax|toeristenbelasting)$/i,'toeristenbelasting');
         return '<p style="margin:5px 0 0;overflow-wrap:anywhere;text-wrap:balance">+ '+escapeHtml(cash(f.amount))+' '+escapeHtml(name || 'lokale kosten')+', te betalen bij het hotel.</p>';
       }).join('');
+      const stay = o && validMottoOffer(o);
       selection.innerHTML=`
         <h3>Jouw verblijf</h3>
+        ${stay?'<div style="font-size:14px;line-height:1.45;overflow-wrap:anywhere">'+escapeHtml(roomText(o.room))+' · '+escapeHtml(mealText(o.board))+'</div>':''}
         <div class="sd-week-summary-dates">
           <span>Inchecken<strong>${dateLabel(selected)}</strong></span>
           <span>Uitchecken<strong>${dateLabel(departure.value)}</strong></span>
@@ -893,7 +918,8 @@
           <span>${nights} ${nights===1?'nacht':'nachten'} · ${policy.guests} personen</span>
           <strong style="margin-left:auto">${o?escapeHtml(cash(o.price)):escapeHtml(placeholder)}</strong>
         </div>
-        ${o?'<div style="text-align:right;font-size:12px;line-height:1.45"><span>Online te betalen</span>'+fees+'</div>':''}`;
+        ${o?'<div style="text-align:right;font-size:14px;line-height:1.45"><span>'+(fees?'Online te betalen':'Totaal voor '+policy.guests+' personen · online te betalen')+'</span>'+fees+(fees?'<strong style="display:block;margin-top:6px">Totaal inclusief lokale kosten: '+escapeHtml(cash(stayTotal(o)))+'</strong>':'')+'</div>':''}
+        ${stay&&!mottoDecember?stayCancellation(o):''}`;
       selection.hidden=false;
     }
     function quickOptions(){
@@ -1022,7 +1048,7 @@
       const offer = r.options?.[0];
       if (offer && validMottoOffer(offer)) {
         if (e.isTrusted && r.status==='available') prepareChoice(r);
-        result.innerHTML = '<details><summary>Wat als ik annuleer?</summary><p>'+formatText(cancellationText(offer.cancellation))+'</p></details>';
+        // Conditions already visible in the selected stay above the button.
       }
     });
     function clearQuote(){quoteGeneration++;chosen=null;selectedOffer=null;rateRef=null;clearTimeout(expiry);book.hidden=true;book.style.display='none';book.disabled=true;result.textContent='';showBookingMessage('','info');}
@@ -1150,7 +1176,7 @@
             '<p><strong>'+escapeHtml(roomText(o.room))+'</strong> · '+escapeHtml(mealText(o.board))+'</p>'+
             '<p>'+escapeHtml(cancellationText(o.cancellation).split('\n')[0])+'</p><details><summary>Volledige annuleringsvoorwaarden</summary><p>'+formatText(cancellationText(o.cancellation))+'</p></details>';
         } else {
-          result.innerHTML='<p>'+escapeHtml(roomText(o.room))+' · '+escapeHtml(mealText(o.board))+'</p><details><summary>Wat als ik annuleer?</summary><p>'+formatText(cancellationText(o.cancellation))+'</p></details>';
+          result.textContent='';
         }
         check.hidden=true;book.hidden=false;book.style.display='';book.disabled=false;book.innerHTML='Verder naar betalen <span>→</span>';
         if (continueToPayment) {
