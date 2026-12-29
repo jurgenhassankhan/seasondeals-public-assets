@@ -1,6 +1,6 @@
 'use strict';
 // Deliberately no fetch handler. Never cache API responses or account details.
-const captions={paid:'Betaling ontvangen',confirmed:'Hotel bevestigd',problem:'Boeking controleren',cancelled:'Boeking geannuleerd',signup:'Nieuwe Weekendalert-aanmelding',test:'Proefmelding ontvangen'};
+const captions={checkout:'Betaalpagina aangemaakt',paid:'Betaling ontvangen',confirmed:'Hotel bevestigd',problem:'Boeking controleren',cancelled:'Boeking geannuleerd',signup:'Nieuwe Weekendalert-aanmelding',test:'Proefmelding ontvangen'};
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 const appWindows=async()=> (await self.clients.matchAll({type:'window',includeUncontrolled:true})).filter(c=>c.url.startsWith(self.registration.scope));

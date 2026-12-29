@@ -23,12 +23,12 @@ const core=window.AdminCore, data=window.AdminOfferData, esc=core.escapeHtml;
 art.grid='<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>';
 const issueLabels={CHECKOUT_TEST:'Technische testmelding',CHECKOUT_NETWORK:'Verbinding met de boekingsservice mislukt',CHECKOUT_HTTP:'Boekingsservice heeft de aanvraag afgewezen',CHECKOUT_RESPONSE:'Onverwacht antwoord van de boekingsservice',CHECKOUT_LINK:'Betaallink of sessiestatus afgewezen',CHECKOUT_PRICE:'Bedrag wijkt af van getoonde prijs',CHECKOUT_UNKNOWN:'Checkoutfout',OFFER_NOT_FOUND:'Afgesproken aanbod ontbreekt na herstelpoging',SUPPLIER_TIMEOUT:'Leverancier reageerde niet op tijd',SUPPLIER_RESPONSE:'Leveranciersantwoord niet bruikbaar',MARGIN_BLOCKED:'Inkoopprijs past niet binnen minimummarge',MAPPING_INVALID:'Aanbodgegevens onvolledig',PRICING_INVALID:'Kosteninstellingen onvolledig',STAY_EXPIRED:'Verblijfsdatum verstreken',NOT_APPROVED:'Deal niet goedgekeurd'};
 const dealLabel=d=>({active:'Actief',draft:'Concept',approved:'Goedgekeurd',rejected:'Afgewezen',inactive:'Inactief',paused:'Gepauzeerd',pending:'In behandeling',pending_approval:'Ter beoordeling',pending_review:'Ter beoordeling',submitted:'Ingediend',expired:'Verlopen',archived:'Gearchiveerd'})[d.status]||core.label(d.status);
-const titles={paid:'Betaling ontvangen',confirmed:'Hotel bevestigd',problem:'Boeking controleren',cancelled:'Boeking geannuleerd',signup:'Weekendalert aangemeld',idle:'Nog niet betaald'};
-const icons={paid:'pay',confirmed:'ok',problem:'warn',cancelled:'close',signup:'mail',idle:'pay'};
-const colors={paid:'',confirmed:'',problem:'red',cancelled:'red',signup:'blue',idle:'orange'};
+const titles={checkout:'Betaalpagina aangemaakt',paid:'Betaling ontvangen',confirmed:'Hotel bevestigd',problem:'Boeking controleren',cancelled:'Boeking geannuleerd',signup:'Weekendalert aangemeld',idle:'Nog niet betaald'};
+const icons={checkout:'pay',paid:'pay',confirmed:'ok',problem:'warn',cancelled:'close',signup:'mail',idle:'pay'};
+const colors={checkout:'blue',paid:'',confirmed:'',problem:'red',cancelled:'red',signup:'blue',idle:'orange'};
 const kinds=Object.keys(titles).filter(k=>k!=='idle');
 const memberLabels={active:'Bevestigd',pending:'Nog niet bevestigd',unsubscribed:'Afgemeld'};
-const labels={tip:'Weekendtip',home:'Vandaag',book:'Boekingen',bell:'Meldingen',manage:'Beheer',members:'Weekendalert',deals:'Deals',insights:'Boekingsinzichten',errors:'Foutmeldingen',find:'Zoeken',partners:'Partners',cash:'Financiën',tasks:'Actieoverzicht',vouchers:'Vouchers',margins:'Marges',payouts:'Uitbetalingen',campaign:'Weekendalert',journey:'Boekingsverloop'};
+const labels={ads:'Google Ads',tip:'Weekendtip',home:'Vandaag',book:'Boekingen',bell:'Meldingen',manage:'Beheer',members:'Weekendalert',deals:'Deals',insights:'Boekingsinzichten',errors:'Foutmeldingen',find:'Zoeken',partners:'Partners',cash:'Financiën',tasks:'Actieoverzicht',vouchers:'Vouchers',margins:'Marges',payouts:'Uitbetalingen',campaign:'Weekendalert',journey:'Boekingsverloop'};
 const main=$('main'),nav=$('nav'),sheet=$('sheet'),audio=$('sound'),zone='Europe/Amsterdam';
 const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const iphone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -153,13 +153,14 @@ function renderFeed(){
     const total=valid?money(payments.reduce((a,e)=>a+Math.round(+e.amount*100),0)/100):'—';
     html+='<button class="hero '+(total.length>=10?'large':'')+'" data-act="today"><span class="label">Online ontvangen</span><strong>'+esc(total)+'</strong><span class="fig">'+ico('pay')+payments.length+(payments.length===1?' betaling':' betalingen')+'</span></button>';
     if(!valid)html+='<p class="sm error">Geen betrouwbaar totaal in euro beschikbaar.</p>';
+    html+=group(row('ads','chart','Google Ads','Kosten, betaalpagina’s en boekingen','','orange'));
     html+=btn('manage','Beheer','primary','grid')+'<div class="quick">'+btn('find','Zoeken','quickBtn','find')+btn('tasks','Acties','quickBtn','ok')+btn('cash','Omzet','quickBtn','chart')+'</div>'+btn('listen','Beluister kassageluid','tone','sound');
     html+='<div class="line"><h2>Laatste activiteit</h2>'+btn('bell','Bekijk alles','see')+'</div>'+group(recent.slice(0,4).map(eventRow).join(''),'Nog geen betalingen, boekingsmeldingen of aanmeldingen in de afgelopen 30 dagen.');
     html+='<div class="line"><span class="sm">Bijgewerkt om '+time(feed.now)+'</span>'+btn('refresh','Vernieuw','see')+'</div>';
     if(!installed()&&iphone)html+=how;
   }else{
     const filtered=mode==='all'?recent:feed.items.filter(e=>mode==='attention'?['problem','cancelled'].includes(e.type):e.type===mode);
-    html+=tabs('mode',{all:'Alle meldingen',paid:'Betaald',confirmed:'Bevestigd',attention:'Aandacht',signup:'Weekendalert',idle:'Niet betaald'},mode);
+    html+=tabs('mode',{all:'Alle meldingen',checkout:'Betaalpagina’s',paid:'Betaald',confirmed:'Bevestigd',attention:'Aandacht',signup:'Weekendalert',idle:'Niet betaald'},mode);
     html+='<p class="sm">Afgelopen 30 dagen · '+filtered.length+' '+(filtered.length===1?'melding':'meldingen')+'</p>';
     if(mode==='signup')html+=row('members','mail','Alle aanmeldingen','Testadressen staan apart en geven geen klantmelding.','','blue');
     html+=mode==='idle'?'<p class="sm sub">Minimaal 30 minuten zonder betaling. Deze pogingen geven geen pushmelding.</p>':'';
@@ -296,7 +297,7 @@ function manage(){
  return group(item('find','find','Zoeken','Order, gast, voucher, hotel of deal')+item('tasks','ok','Actieoverzicht','Wat vraagt je aandacht?','',''))+
  '<h2 class="sub">Aanbod</h2>'+group((core.canReview(admin)?item('tip','grid','Weekendtip','Hotel, datum, tekst en foto op de homepage','orange'):'')+item('deals','book','Deals beheren','Bewerken, pauzeren en goedkeuren')+item('import','plus','Nuitée','Zoek hotels, vergelijk prijzen en importeer','orange')+item('partners','home','Partners','Gegevens, accounts en goedkeuring'))+
  '<h2 class="sub">Klanten</h2>'+group(item('book','book','Boekingen','Bestellingen en afhandeling')+item('vouchers','ticket','Vouchers','Aanmaken, controleren en inwisselen','orange')+item('members','mail','Weekendalert','Aanmeldingen en boekingsgeschiedenis','blue')+item('campaign','bell','Campagne','Planning en verzendingen','blue'))+
- '<h2 class="sub">Resultaten</h2>'+group(item('cash','chart','Financiën','Omzet, marges en uitbetalingen')+item('insights','pay','Boekingsinzichten','Van boekklik tot hotelbevestiging')+item('errors','warn','Foutmeldingen','Onderzoeken en afhandelen','red')+item('settings','settings','Instellingen','Meldingen, geluid en account','orange'));
+ '<h2 class="sub">Resultaten</h2>'+group(item('ads','chart','Google Ads','Campagneresultaten en boekingen','orange')+item('cash','chart','Financiën','Omzet, marges en uitbetalingen')+item('insights','pay','Boekingsinzichten','Van boekklik tot hotelbevestiging')+item('errors','warn','Foutmeldingen','Onderzoeken en afhandelen','red')+item('settings','settings','Instellingen','Meldingen, geluid en account','orange'));
 }
 async function orders(term='',nr=1,paid=true){
   const q=new URLSearchParams({scope:'production',date_from:'0',date_to:'4102444799999',page:String(nr),per_page:'25'});
@@ -353,9 +354,10 @@ async function lookup(id,member=false){
 }
 function openNotice(k){
   if(k==='test'){snack('Proefmelding geopend');return;}
-  if(!/^(paid|confirmed|signup|cancelled|problem|idle)-[1-9]\d*$/.test(k))return;
+  if(!/^(checkout|paid|confirmed|signup|cancelled|problem|idle)-[1-9]\d*$/.test(k))return;
   const [type,id]=k.split('-');
   if(type==='signup')return lookup(id,true);
+  if(type==='checkout')return show('Betaalpagina aangemaakt',note('Stripe heeft een betaalpagina aangemaakt voor order #'+id+'. Bekijk de order voor de actuele betaalstatus.')+btn('lookup:'+id,'Open order','primary')+btn('timeline:'+id,'Bekijk boekingsverloop'));
   if(type==='idle')return show('Niet betaald','<p class="sm">Voor order #'+id+' was na 30 minuten nog geen betaling geregistreerd.</p>'+btn('timeline:'+id,'Bekijk boekingsverloop'));
   lookup(id);
 }
@@ -389,6 +391,98 @@ function directory(){
   return (m?testSlot+btn('campaign','Campagne en export'):('<div class="duo">'+btn('import','Nuitée','smallaction','find')+(core.canReview(admin)?btn('newDeal','Nieuwe deal','smallaction','plus'):'')+'</div><p class="sm">Veeg naar links om te pauzeren of naar rechts om te beoordelen.</p>'))+search(query,m?'Naam, e-mail of plaats':'Hotel, titel of nummer')+tabs('mode',m?{all:'Alle',active:'Bevestigd',pending:'In afwachting',unsubscribed:'Afgemeld'}:{all:'Alle',active:'Actief',draft:'Concept',pending_approval:'Te beoordelen',other:'Overige'},mode)+
     '<p class="sm">'+filtered.length+' van '+list.length+(m?(list.length===1?' klantaanmelding':' klantaanmeldingen'):' deals in beheer')+'</p><div class="sub">'+group(result,'Geen resultaten gevonden.')+'</div>'+paged(p,Math.ceil(filtered.length/25));
 }
+// Ads is a separate view of the existing order IDs. No tracking identifiers are stored on this device.
+const jakCampaign='hotel_jakarta_jan2027';
+const isAds=r=>/^google$/i.test(String(r.source||'').trim())&&/^(cpc|ppc|paid_search)$/i.test(String(r.medium||'').trim());
+const campaignKey=r=>String(r.campaign||'').trim()||'Zonder campagnenaam';
+function byChannel(rows){
+ const owner=new Map();
+ for(const r of rows)if(validID(r.order_id)&&isAds(r)&&!owner.has(+r.order_id))owner.set(+r.order_id,campaignKey(r));
+ return r=>owner.get(+r.order_id)||(isAds(r)?campaignKey(r):'');
+}
+function adOrders(rows){
+ const orders=new Map();
+ for(const r of rows){
+   if(!validID(r.order_id))continue;
+   const id=+r.order_id,o=orders.get(id)||{id};
+   o.ready ||= !!r.checkout_created;
+   o.paid ||= !!r.payment_confirmed;
+   o.confirmed ||= !!r.booking_confirmed;
+   o.refund ||= r.status==='refunded';
+   if(r.payment_confirmed&&r.amount!=null&&r.amount!==''&&Number.isFinite(+r.amount))o.cents=Math.round(+r.amount*100);
+   orders.set(id,o);
+ }
+ const unique=[...orders.values()],paid=unique.filter(o=>o.paid&&!o.refund);
+ return {unique,ready:unique.filter(o=>o.ready),paid,booked:paid.filter(o=>o.confirmed),refunds:unique.filter(o=>o.refund)};
+}
+async function adMargin(booked,s){
+ if(!booked.length)return {total:0,estimate:false};
+ const ids=new Set(booked.map(o=>o.id)),found=new Map();
+ for(let n=1;n<=100;n++){
+   const q=new URLSearchParams({page:String(n),per_page:'25',provider_slug:' ',environment:'production',booking_status:' ',search:' '});
+   const r=data.normalize(await request('/supplier-bookings?'+q));
+   if(seq!==s)throw Error('session');
+   const x=data.normalize(r.data),y=data.normalize(r.result);
+   const rows=[r,data.normalize(r.items),x,data.normalize(x?.items),y,data.normalize(y?.items)].find(Array.isArray);
+   if(!rows)throw Error('margins');
+   for(const b of rows){
+     if(!ids.has(+b.order_id)||b.environment!=='production'||data.isTest(b)||b.booking_status!=='confirmed')continue;
+     if(found.has(+b.order_id)||b.seasondeals_margin==null||b.seasondeals_margin===''||!Number.isFinite(+b.seasondeals_margin)||String(b.currency||'EUR').toUpperCase()!=='EUR')return null;
+     found.set(+b.order_id,b);
+   }
+   if(n>=Number(r.total_pages||r.pageTotal||1))break;
+ }
+ if(found.size!==ids.size)return null;
+ const matches=[...found.values()];
+ return {total:matches.reduce((v,r)=>v+Math.round(+r.seasondeals_margin*100),0),estimate:matches.some(b=>!settled(b))};
+}
+async function adsView(s){
+ const [rows,mobileData]=await Promise.all([pages('insights',generation,30),mobile('feed').catch(()=>null)]);
+ if(seq!==s)return '';
+ const channel=byChannel(rows),keys=[jakCampaign,...new Set(rows.map(channel).filter(k=>k&&k!==jakCampaign))];
+ const name=keys.includes(models.adKey)?models.adKey:jakCampaign;
+ models.adKeys=keys;
+ const primary=name===jakCampaign;
+ const selected=rows.filter(r=>channel(r)===name).sort((a,b)=>+b.created_at-+a.created_at);
+ const a=adOrders(selected),stats=mobileData?.ads;
+ const ad=stats?.campaign===name&&Number.isSafeInteger(stats.cents)&&stats.cents>=0&&stats.at>0?stats:null;
+ const margin=await adMargin(a.booked,s).catch(()=>null);
+ if(seq!==s)return '';
+ const now=mobileData?.now||Date.now(),ended=now>=Date.parse('2027-01-08T00:00:00+01:00');
+ const covers=primary&&now>=Date.parse('2026-12-29T00:00:00+01:00')&&now-Date.parse('2026-12-29T00:00:00+01:00')<=30*86400000;
+ const stale=ad&&now-ad.at>7*3600000&&(!ended||ad.at<Date.parse('2027-01-07T18:00:00+01:00'));
+ const result=ad&&covers&&margin&&!a.refunds.length&&a.paid.length===a.booked.length&&!stale?margin.total-ad.cents:null;
+ const revenue=a.paid.every(o=>Number.isSafeInteger(o.cents))?a.paid.reduce((sum,o)=>sum+o.cents,0):null;
+ const amount=v=>v==null?'—':euro(v);
+ const number=v=>Number.isInteger(v)?v.toLocaleString('nl-NL'):'—';
+ const stat=(label,value)=>'<div><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>';
+ const title=k=>k===jakCampaign?'Hotel Jakarta Amsterdam':k;
+ let html='<div class="adsPane">';
+ if(keys.length>1)html+='<label class="field">Campagne<select id="adsPick">'+keys.map((k,i)=>'<option value="'+i+'" '+(name===k?'selected':'')+'>'+esc(title(k))+'</option>').join('')+'</select></label>';
+ html+='<div class="adsCard"><div class="adsCaption">'+(primary?'29 dec 2026 – 7 jan 2027':'Afgelopen 30 dagen')+'</div><h2>'+esc(title(name))+'</h2>'+
+   '<div class="adNumbers">'+stat('Advertentiekosten',amount(ad?.cents))+stat(margin?.estimate?'Geschat resultaat':'Na advertentiekosten',amount(result))+'</div>';
+ if(primary&&ad)html+='<progress aria-label="Besteed van €150" value="'+ad.cents+'" max="15000"></progress><div class="adsCaption">'+esc(euro(15000-ad.cents))+' over van €150</div>';
+ html+='</div><div class="adsGrid">'+stat('Vertoningen',number(ad?.impressions))+stat('Klikken',number(ad?.clicks))+stat('Bezoekers¹',number(ad?.visitors))+stat('Per klik',ad?.clicks?euro(ad.cents/ad.clicks):'—')+'</div>';
+ html+=ad?'<p class="sm sub">Google Ads · gemeten op '+esc(short(ad.at))+(stale?' · verouderd':'')+'</p>':note('Nog geen advertentiecijfers beschikbaar.');
+ html+='<p class="sm sub">¹ Unieke bezoekers met een meting in Analytics. Een streepje betekent dat het cijfer ontbreekt.</p>';
+ html+=section('Van boekpoging tot verblijf','<p class="sm">SeasonDeals · laatste 30 dagen · '+esc(time(now))+'</p>'+pairs([
+ ['Boekpogingen',selected.length],['Betaalpagina klaar',a.ready.length],['Nog niet betaald',a.ready.filter(o=>!o.paid&&!o.refund).length],
+ ['Betaald',a.paid.length],['Hotel bevestigd',a.booked.length],['Terugbetaald',a.refunds.length],['Pogingen met fouten',selected.filter(r=>r.technical_error).length]
+ ]));
+ html+=section('Opbrengst',pairs([['Betaalde omzet',amount(revenue)],['Marge van bevestigde orders',amount(margin?.total)],['Kosten per bevestiging',ad&&covers&&a.booked.length?euro(ad.cents/a.booked.length):'—']]));
+ html+=note('Per order één telling. Resultaat is de bevestigde marge min de gemeten advertentiekosten, vóór vaste lasten en belasting.'+
+ (margin?.estimate?' De betaalkosten zijn nog geschat.':'')+(result==null?' Geen resultaat bij ontbrekende of verouderde cijfers, afwijkende perioden, terugbetalingen of openstaande bevestigingen.':''));
+ const status={unpaid:'Nog niet betaald',booked:'Hotel bevestigd',paid:'Betaald',refunded:'Terugbetaald',failed:'Fout',cancelled:'Teruggekeerd',started:'Gestart',changed:'Aanbod gewijzigd',redirect:'Doorverwezen'};
+ list=selected;
+ html+=section('Recente boekpogingen',sliceRows(selected,r=>row('attempt:'+selected.indexOf(r),r.technical_error?'warn':'book',r.hotel_name||'Hotel',short(r.created_at)+(r.order_id?' · #'+r.order_id:''),status[r.status]||'In behandeling'),'Nog geen boekpogingen met dit campagnelabel.'));
+ return html+btn('settings','Pushmeldingen instellen','smallaction','bell')+'</div>';
+}
+main.addEventListener('change',e=>{
+ if(e.target.id!=='adsPick'||page!=='ads')return;
+ models.adKey=models.adKeys[Number(e.target.value)];p=1;reload(true);
+});
+
+
 function insights(rows){
   list=rows;
   const distinct=k=>new Set(rows.filter(r=>r[k]&&r.order_id).map(r=>r.order_id)).size;
@@ -420,7 +514,14 @@ async function reload(fetchList=true){
       }
       body=directory();
     }
-    if(page==='insights')body=insights(await pages('insights',generation,mode==='today'?1:mode==='month'?30:7));
+    if(page==='ads')body=await adsView(s);
+    if(page==='insights'){
+      const records=await pages('insights',generation,mode==='today'?1:mode==='month'?30:7);
+      if(seq!==s)return;
+      const channel=byChannel(records);
+      body=tabs('channel',{other:'Overige kanalen',all:'Alle kanalen'},models.channel||'other')+
+       (models.channel==='all'?'':btn('ads','Naar Google Ads','see'))+insights(models.channel==='all'?records:records.filter(r=>!channel(r)));
+    }
     
     if(seq===s){
       main.innerHTML=header()+body;
@@ -459,7 +560,7 @@ async function settings(){
     const prefs=active?res.prefs:kinds;
     const hint=Notification.permission==='denied'?'<p class="note sm error">Sta meldingen voor SeasonDeals toe in de instellingen van dit toestel.</p>':'';
     show('Instellingen','<h3>Pushmeldingen · '+(active?'aan':'uit')+'</h3>'+hint+
-      '<p class="sm">Controle elke minuut. Op het toegangsscherm zie je alleen het soort melding. iOS bepaalt het geluid en houdt rekening met Focus en de stille modus.</p>'+
+      '<p class="sm">Controle elke minuut. Betaalpagina aangemaakt geldt voor alle kanalen, ook Google Ads. Op het toegangsscherm zie je alleen het soort melding. iOS bepaalt het geluid en houdt rekening met Focus en de stille modus.</p>'+
       '<div class="group" id="prefs">'+kinds.map(k=>switches(k,prefs.includes(k),titles[k])).join('')+'</div>'+
       btn('enable',active?'Voorkeuren opslaan':'Meldingen aanzetten','primary','bell')+
       (active?btn('test','Proefmelding sturen'):'')+(sub?btn('disable','Meldingen uitzetten','reset'):'')+
@@ -495,7 +596,7 @@ async function pushAction(action){
       if(!prefs.length)return snack('Kies minstens één melding of zet meldingen uit.');
       if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')return snack('Geen toestemming voor meldingen op dit toestel.');
       const sub=dev.sub||await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(dev.publicKey)});
-      const r=await mobile('link',{subscription:sub.toJSON(),prefs});if(!r.linked)throw Error('link');
+      const r=await mobile('link',{subscription:sub.toJSON(),prefs});if(!r.linked||prefs.some(k=>!r.prefs?.includes(k)))throw Error('link');
       snack('Meldingen ingesteld voor dit toestel.');
     }
     if(d===dialog&&admin)await settings();
@@ -523,6 +624,7 @@ document.addEventListener('click',e=>{
   if(suiteClick(cmd,arg,item))return;
   switch(cmd){
     case 'refresh':return reload(true);
+    case 'channel':models.channel=arg;p=1;query='';return reload(true);
     case 'mode':mode=arg;p=1;return reload(false);
     case 'page':p=+arg;return reload(false);
     case 'settings':return settings();
@@ -542,7 +644,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pushBusy&&!busyWrite)hide();});
 function onNotice(){
-  const m=location.hash.match(/^#notice-(test|(?:paid|confirmed|signup|problem|cancelled)-[1-9]\d*)$/);
+  const m=location.hash.match(/^#notice-(test|(?:checkout|paid|confirmed|signup|problem|cancelled)-[1-9]\d*)$/);
   if(m){clicked=m[1];history.replaceState(null,'',location.pathname);if(admin)refresh();}
 }
 window.addEventListener('hashchange',onNotice);
@@ -567,7 +669,7 @@ let busyWrite=false,models={},chosen=-1,groups=[],focusOrder=0;
 function resetSuite(){models={};chosen=-1;groups=[];focusOrder=0;}
 function launchPage(){
  const route=location.hash.slice(1);
- if(['manage','tip','deals','book','bell','partners','tasks'].includes(route)){history.replaceState(null,'',location.pathname);return route;}
+ if(['ads','manage','tip','deals','book','bell','partners','tasks'].includes(route)){history.replaceState(null,'',location.pathname);return route;}
  return 'home';
 }
 const note=(s,err=false)=>'<p class="sm note'+(err?' error':'')+'">'+esc(s)+'</p>';
