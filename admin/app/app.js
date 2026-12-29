@@ -394,7 +394,23 @@ function directory(){
 // Ads is a separate view of the existing order IDs. No tracking identifiers are stored on this device.
 const jakCampaign='hotel_jakarta_jan2027';
 const isAds=r=>/^google$/i.test(String(r.source||'').trim())&&/^(cpc|ppc|paid_search)$/i.test(String(r.medium||'').trim());
-const campaignKey=r=>String(r.campaign||'').trim()||'Zonder campagnenaam';
+const jakGroups=new Map([['198431015170','Hotel Jakarta'],['201853822726','Wellness en samen weg']]);
+function adGroupKey(r){
+ const [name,id,...extra]=String(r.campaign||'').trim().split('|');
+ return isAds(r)&&+r.deal_id===281&&name===jakCampaign&&!extra.length&&jakGroups.has(id)?id:'';
+}
+const campaignKey=r=>adGroupKey(r)?jakCampaign:String(r.campaign||'').trim()||'Zonder campagnenaam';
+function adGroups(rows){
+ const groups=new Map([...jakGroups,['','Niet toegewezen']].map(([id,label])=>[id,{label,rows:[]}]));
+ const owner=new Map();
+ for(const r of rows){
+   const key=adGroupKey(r),id=+r.order_id;
+   if(!key||!validID(id))continue;
+   owner.set(id,owner.has(id)&&owner.get(id)!==key?'':key);
+ }
+ for(const r of rows)groups.get(owner.get(+r.order_id)??adGroupKey(r)).rows.push(r);
+ return [...groups.values()].map(g=>({label:g.label,attempts:g.rows.length,...adOrders(g.rows)}));
+}
 function byChannel(rows){
  const owner=new Map();
  for(const r of rows)if(validID(r.order_id)&&isAds(r)&&!owner.has(+r.order_id))owner.set(+r.order_id,campaignKey(r));
@@ -469,6 +485,9 @@ async function adsView(s){
  ['Boekpogingen',selected.length],['Betaalpagina klaar',a.ready.length],['Nog niet betaald',a.ready.filter(o=>!o.paid&&!o.refund).length],
  ['Betaald',a.paid.length],['Hotel bevestigd',a.booked.length],['Terugbetaald',a.refunds.length],['Pogingen met fouten',selected.filter(r=>r.technical_error).length]
  ]));
+ if(primary)html+=section('Per advertentiegroep',adGroups(selected).map(g=>
+   '<h3>'+esc(g.label)+'</h3>'+pairs([['Boekpogingen',g.attempts],['Betaalpagina klaar',g.ready.length],['Betaald en bevestigd',g.booked.length]])
+ ).join('')+'<p class="sm sub">Bij een ontbrekend of tegenstrijdig groepslabel blijft de boeking zonder toewijzing.</p>');
  html+=section('Opbrengst',pairs([['Betaalde omzet',amount(revenue)],['Marge van bevestigde orders',amount(margin?.total)],['Kosten per bevestiging',ad&&covers&&a.booked.length?euro(ad.cents/a.booked.length):'—']]));
  html+=note('Per order één telling. Resultaat is de bevestigde marge min de gemeten advertentiekosten, vóór vaste lasten en belasting.'+
  (margin?.estimate?' De betaalkosten zijn nog geschat.':'')+(result==null?' Geen resultaat bij ontbrekende of verouderde cijfers, afwijkende perioden, terugbetalingen of openstaande bevestigingen.':''));
@@ -951,7 +970,7 @@ function suiteClick(cmd,arg,item){
   case 'timeline':if(validID(n)){resetSuite();hide();page='journey';p=1;mode='all';query='';focusOrder=n;navBar();reload(true);}break;
   case 'attempt':{
    const r=(models.attempts||list)[n];if(!r)break;
-   show('Boekingspoging',pairs([['Hotel',r.hotel_name],['Tijdstip',short(r.created_at)],['Bron',r.source],['Campagne',r.campaign],['Stap',r.status],['Bedrag',money(r.amount)],['Technische fout',r.technical_error?issueLabels[r.code]||r.code||'Ja':'Nee']])+(r.order_id?btn('lookup:'+r.order_id,'Open order')+btn('recovery:'+r.order_id,'Afhandelen'):'')+(r.deal_id?btn('edit:'+r.deal_id,'Deal controleren'):''));break;
+   show('Boekingspoging',pairs([['Hotel',r.hotel_name],['Tijdstip',short(r.created_at)],['Bron',r.source],['Campagne',adGroupKey(r)?jakCampaign:r.campaign],...(adGroupKey(r)?[['Advertentiegroep',jakGroups.get(adGroupKey(r))]]:[]),['Stap',r.status],['Bedrag',money(r.amount)],['Technische fout',r.technical_error?issueLabels[r.code]||r.code||'Ja':'Nee']])+(r.order_id?btn('lookup:'+r.order_id,'Open order')+btn('recovery:'+r.order_id,'Afhandelen'):'')+(r.deal_id?btn('edit:'+r.deal_id,'Deal controleren'):''));break;
   }
   case 'margin':{
    const r=models.margins[n];if(!r)break;

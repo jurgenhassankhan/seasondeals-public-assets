@@ -175,6 +175,24 @@
     const trip = String(item.country).toLowerCase()==='nl' && outings.get(city);
     const opening = trip || (together ? 'Samen uit eten en daarna nog een wandeling maken? Blijf een nachtje slapen en neem de volgende ochtend de tijd voor elkaar.' : 'Ga op je eigen tempo op pad en blijf na een dag vol ontdekkingen lekker overnachten.');
     const board = mealText(item.board);
+    if (Number(item.id)===281 && together && policy.mode==='fixed-options' && board==='Inclusief ontbijt') {
+      const topic=new URLSearchParams(window.location.search).get('onderdeel');
+      if (topic==='wellness') return {
+        heading:'Zwemmen met uitzicht op het IJ',
+        opening:'Vanuit het verwarmde zwembad van WellCome Wellness kijk je uit over het water. Als hotelgast kun je samen gratis zwemmen en naar de sauna.',
+        stay:'De wellness is dagelijks open van 07.00 tot 22.00 uur. In het zwembad is badkleding verplicht. In de sauna en het Turks stoombad ga je zonder badkleding. Behandelingen zijn apart bij te boeken.'
+      };
+      if (topic==='kamer') return {
+        heading:'Jullie Superior kamer met balkon',
+        opening:'Begin de ochtend met koffie op je eigen balkon. De kamer heeft een regendouche, een dubbele wastafel en een apart toilet. De open badkamer kun je afsluiten van het slaapgedeelte.',
+        stay:'Je slaapt in een tweepersoonsbed of twee aparte bedden. Het ontbijt voor twee is inbegrepen. Bekijk bij Jouw verblijf de kamer en de voorwaarden voor de gekozen nacht.'
+      };
+      return {
+        heading:'Samen een nacht aan het IJ',
+        opening:'Wandel langs het water op het Java-eiland en stap bij Hotel Jakarta de tropische binnentuin in. Vanuit het verwarmde zwembad zie je de boten over het IJ varen.',
+        stay:'Jullie overnachten in een Superior kamer met balkon. Ontbijt voor twee en toegang tot het zwembad en de sauna zijn inbegrepen. Kies een datum en bekijk de kamer en voorwaarden bij Jouw verblijf.'
+      };
+    }
     const meal = board==='Inclusief ontbijt' ? 'Het ontbijt is inbegrepen.' : board==='Zonder maaltijden' ? 'Maaltijden zijn niet inbegrepen.' : board ? board+'.' : '';
     const choice = policy.mode === 'fixed-options' ? 'Kies een datum om de prijs te zien.' :
       policy.mode === 'free-calendar' ? 'Kies zelf wanneer je aankomt en vertrekt.' : 'Kies een verblijf van '+policy.min_nights+' tot '+policy.max_nights+' nachten.';
@@ -437,6 +455,9 @@
     const rating = number(deal.review_score ?? deal.hotel?.review_score);
     const reviews = number(deal.review_count ?? deal.hotel?.review_count);
     const amenities = getAmenities(deal);
+    if (Number(deal.id)===281 && !amenities.some(row=>/zwembad|sauna/i.test(row[2]))) {
+      amenities.push([true,'≈','Zwembad en sauna','Gratis voor hotelgasten']);
+    }
     const excluded = Array.isArray(deal.excluded_items) ? deal.excluded_items : [];
     const remaining = getRemaining(deal);
     const maxGuests = Math.max(1, Math.min(20, number(deal.max_guests) || 10));
@@ -935,11 +956,18 @@
       return true;
     } catch (_) { /* Diagnostics must never interrupt a booking. */ }
   }
+  // Only the internal event uses this suffix. Keep the public UTM campaign intact.
+  function bookingCampaign(q,id) {
+    const name=q.get('utm_campaign')||'',group=q.get('utm_content');
+    if(Number(id)===281 && name==='hotel_jakarta_jan2027' && q.get('utm_source')==='google' &&
+       q.get('utm_medium')==='cpc' && ['198431015170','201853822726'].includes(group))return name+'|'+group;
+    return name;
+  }
   function createBookingJourney() {
     try {
       const bytes=new Uint8Array(16);window.crypto.getRandomValues(bytes);
       const q=new URLSearchParams(location.search);
-      return {attempt_id:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''),deal_id:Number(deal.id),is_test:internalJourney(),source:q.get('utm_source')||'',medium:q.get('utm_medium')||'',campaign:q.get('utm_campaign')||''};
+      return {attempt_id:Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join(''),deal_id:Number(deal.id),is_test:internalJourney(),source:q.get('utm_source')||'',medium:q.get('utm_medium')||'',campaign:bookingCampaign(q,deal.id)};
     } catch (_) {return null;}
   }
   function recordBookingJourney(journey,stage,request,code,http_status) {
