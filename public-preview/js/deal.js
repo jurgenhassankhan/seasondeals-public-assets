@@ -499,7 +499,7 @@
     // Replace only fixed-stay facts; never present the old quote as a flexible price.
     const extras = Array.isArray(deal.included_items) ? deal.included_items.filter(row => !['☾','▱','♧'].includes(row.icon)) : [];
     deal = {...deal,
-      title: `Kies je verblijf bij ${text(deal.hotel_name,'het hotel')}`,
+      title: Number(deal.id)===281 && policy.mode==='fixed-options' && policy.guests===2 ? 'Hotel Jakarta Amsterdam' : `Kies je verblijf bij ${text(deal.hotel_name,'het hotel')}`,
       short_description: policy.mode==='fixed-options'?`Kies één van de aangeboden verblijven. ${deal.room} voor ${policy.guests} personen.`:policy.mode==='free-calendar'?`Kies zelf je aankomst en vertrek. ${deal.room} voor ${policy.guests} personen.`:`${policy.min_nights}–${policy.max_nights} nachten in ${deal.room} voor ${policy.guests} personen.`,
       long_description: `Verblijf bij ${text(deal.hotel_name,'het hotel')} in ${deal.room}. ${deal.board}. ${policy.mode==='fixed-options'?'Kies één van de aangeboden vaste verblijven.':'Kies zelf jouw aankomst en vertrek.'} De actuele totaalprijs en annuleringsvoorwaarden worden voor jouw datums gecontroleerd.`,
       price: null, deal_price: null, original_price: null,
@@ -1011,6 +1011,85 @@
     document.querySelectorAll('.sd-week-calendar button').forEach(b=>{if(busy){b.dataset.wasDisabled=String(b.disabled);b.disabled=true;}else if(b.dataset.wasDisabled){b.disabled=b.dataset.wasDisabled==='true';delete b.dataset.wasDisabled;}});
   }
 
+  // SD-JAKARTA-20261231. Mirror only the visible summary, including repricing
+  // and a restored selection. No new availability request or checkout event.
+  function showJakartaOffer(selection, quick, periodLabel, cash, arrival, departure) {
+    const header=container.querySelector('.detail-heading');
+    const gallery=container.querySelector('.detail-gallery');
+    if (!header || !gallery || !selection || !quick) return;
+    header.classList.add('sd-jakarta');
+    const title=header.querySelector('h1');
+    const kicker=header.querySelector('.detail-kicker');
+    const benefits=document.createElement('p');
+    benefits.className='sd-jk-benefits';
+    title.after(benefits);
+    const offer=document.createElement('div');
+    offer.className='sd-jk-offer';
+    offer.innerHTML=`
+      <style>
+        .fixed-weekend-deal .detail-heading.sd-jakarta{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;padding:4px 0 24px;border:0;color:#063b32}
+        .detail-heading.sd-jakarta h1{font-size:clamp(34px,4.2vw,56px);line-height:1.04;text-wrap:balance}
+        .sd-jakarta .detail-kicker{display:block;margin:0 0 7px;color:#995023;letter-spacing:.1em;font-size:11px;font-weight:700}
+        .sd-jk-benefits{font-size:15px;line-height:1.5;margin:10px 0 0;color:#245349;text-wrap:pretty}
+        .sd-jk-offer{display:grid;grid-template-columns:auto auto;align-items:center;gap:6px 20px;font-size:14px;line-height:1.4}
+        .sd-jk-offer b,.sd-jk-offer small,.sd-jk-offer strong{display:block}
+        .sd-jk-offer strong{font-size:29px;line-height:1.2;font-weight:750;letter-spacing:-.03em}
+        .sd-jk-offer small{font-size:12px;color:#365950}
+        .sd-jk-offer button{font:inherit;cursor:pointer;border:0}
+        .sd-jk-offer .sd-jk-view{background:#073f35;color:white;border-radius:12px;padding:14px 18px;font-weight:700}
+        .sd-jk-offer .sd-jk-view:hover{background:#105748}
+        .sd-jk-offer .sd-jk-dates{padding:6px 0;color:#165246;background:transparent;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+        .sd-jk-offer button:focus-visible{outline:3px solid #e86b25;outline-offset:3px}
+        .sd-jk-offer>div:last-child{text-align:center}
+        @media(max-width:930px){
+          .fixed-weekend-deal .detail-heading.sd-jakarta{grid-template-columns:1fr;gap:14px;padding-bottom:16px}
+          .sd-jk-offer{grid-template-columns:1fr auto;border-top:1px solid #dcd7ca;padding-top:12px;gap:8px}
+          .sd-jk-benefits{font-size:14px;margin-top:6px}
+          .sd-jk-offer .sd-jk-view{padding:12px;font-size:13px}
+          .sd-jk-offer strong{font-size:26px}
+        }
+        @media(max-width:360px){.sd-jk-offer{grid-template-columns:1fr}.sd-jk-offer .sd-jk-view{width:100%}}
+      </style>
+      <div><b></b><small>Online te betalen</small><strong></strong><small></small></div>
+      <div><button type="button" class="sd-jk-view">Bekijk je verblijf ↓</button><br><button type="button" class="sd-jk-dates">Andere datums en prijzen</button></div>`;
+    const info=offer.querySelector('div'), view=offer.querySelector('.sd-jk-view'), dates=offer.querySelector('.sd-jk-dates');
+    function go(target){
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:'center',behavior:'instant'});
+    }
+    view.addEventListener('click',()=>go(selection.hidden ? quick.querySelector('h3') : selection));
+    dates.addEventListener('click',()=>go(quick.querySelector('h3')));
+    function sync(){
+      const chosen=!selection.hidden && validStayDay(arrival.value) && validStayDay(departure.value);
+      const room=selection.querySelector('.sd-room strong')?.textContent || '';
+      const meal=selection.querySelector('.sd-room span')?.textContent.trim();
+      const price=selection.querySelector('.sd-week-summary-total strong')?.textContent;
+      const local=selection.querySelector('.sd-money span:last-child')?.textContent;
+      const available=chosen && !!room && price?.includes('€');
+      const balcony=available && /superior/i.test(room) && /balkon|balcony/i.test(room);
+      const breakfast=available && meal==='Inclusief ontbijt';
+      kicker.textContent=chosen && Date.parse(departure.value)-Date.parse(arrival.value)===86400000
+        ? '1 nacht aan het IJ · 2 personen' : 'Aan het IJ · 2 personen';
+      benefits.textContent=(balcony?'Superior kamer met balkon. ':'')+
+        (breakfast?'Inclusief ontbijt, zwembad en sauna.':'Inclusief toegang tot het zwembad en de sauna.');
+      info.hidden=!chosen;
+      info.querySelector('b').textContent=chosen ? periodLabel(arrival.value,departure.value) : '';
+      info.querySelector('small').hidden=!available;
+      info.querySelector('strong').textContent=available ? price : '';
+      info.querySelector('small:last-child').textContent=available
+        ? (local===cash(0) ? 'Geen toeslagen bij het hotel' : 'Bekijk de kosten bij Jouw verblijf')
+        : (chosen ? price || 'Controleer de prijs' : '');
+      view.hidden=!chosen;
+      view.nextElementSibling.hidden=!chosen;
+      dates.textContent=chosen ? 'Andere datums en prijzen' : 'Bekijk beschikbare datums';
+    }
+    sync();
+    header.append(offer);
+    gallery.before(header);
+    new MutationObserver(sync).observe(selection,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']});
+  }
+
   async function initFreeCalendar(policy) {
     const fixedOptions=policy.mode==='fixed-options';
     // Match the existing paid link only. Explicit deep links always win.
@@ -1450,6 +1529,9 @@
         const notice=quick.querySelector('.sd-quick-intro');
         notice.hidden=false;
         notice.textContent=campaignDates?'De geadverteerde datums zijn niet beschikbaar. Kies een ander verblijf.':'Deze datumcombinatie is niet beschikbaar. Kies een ander verblijf.';
+      }
+      if (Number(deal.id)===281 && policy.guests===2) {
+        showJakartaOffer(selection,quick,periodLabel,cash,arrival,departure);
       }
       // One look-up only after a sustained view of the selected weekend.
       if (available && validMottoOffer(available.options?.[0]) && typeof IntersectionObserver==='function'
