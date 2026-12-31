@@ -177,6 +177,26 @@
     const board = mealText(item.board);
     if (Number(item.id)===281 && together && policy.mode==='fixed-options' && board==='Inclusief ontbijt') {
       const topic=new URLSearchParams(window.location.search).get('onderdeel');
+      if (topic==='datums') return {
+        heading:'Welke nacht past bij jullie?',
+        opening:'Kies bij Beschikbare verblijven een nacht voor twee. Je ziet per datum welk bedrag je online betaalt. Ook doordeweeks kun je hier samen overnachten.',
+        stay:'Met de knop Andere datums en prijzen ga je naar de beschikbare nachten. Bekijk bij Jouw verblijf de kamer, het ontbijt, de annuleringsvoorwaarden en eventuele kosten bij het hotel.'
+      };
+      if (topic==='ontbijt') return {
+        heading:'Ontbijten bij Café Jakarta',
+        opening:'Na een nacht aan het IJ schuif je samen aan bij Café Jakarta. Voor de nacht van 22 op 23 januari 2027 is het ontbijt voor twee bij deze deal inbegrepen.',
+        stay:'Kies je een andere nacht? Bij Jouw verblijf zie je of het ontbijt bij de gekozen kamer hoort. Lunch, diner en drankjes in de skybar betaal je apart.'
+      };
+      if (topic==='voorzieningen') return {
+        heading:'Van de binnentuin naar de skybar',
+        opening:'Wandel door de tropische binnentuin of neem een duik in het verwarmde zwembad. Voor een drankje met uitzicht kun je terecht bij skybar Malabar.',
+        stay:'Hotel Jakarta heeft een eigen parkeergarage. Parkeren, drankjes in de skybar en wellnessbehandelingen betaal je apart. Bekijk bij Jouw verblijf wat er bij jouw kamer hoort.'
+      };
+      if (topic==='vragen') return {
+        heading:'Veelgestelde vragen over je verblijf',
+        opening:'Geldt de prijs voor twee? Ja, je ziet het online bedrag voor één nacht voor twee personen. Eventuele kosten bij het hotel staan apart bij Jouw verblijf.',
+        stay:'Kan ik annuleren? Bekijk de voorwaarden bij de gekozen nacht voordat je betaalt. Wanneer ontvang ik mijn voucher? Na betaling en bevestiging door het hotel krijg je de voucher en boekingsbevestiging per e-mail.'
+      };
       if (topic==='wellness') return {
         heading:'Zwemmen met uitzicht op het IJ',
         opening:'Vanuit het verwarmde zwembad van WellCome Wellness kijk je uit over het water. Als hotelgast kun je samen gratis zwemmen en naar de sauna.',
