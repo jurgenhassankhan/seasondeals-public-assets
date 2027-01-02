@@ -1112,6 +1112,7 @@
 
   async function initFreeCalendar(policy) {
     const fixedOptions=policy.mode==='fixed-options';
+    const jakartaOtherStays=fixedOptions&&Number(deal.id)===281, originalRoom=deal.room;
     // Match the existing paid link only. Explicit deep links always win.
     const campaignDates=fixedOptions ? promotedStays(Number(deal.id),window.location.search) : null;
     if(!validStayPolicy(policy,Number(deal.id)))return;
@@ -1188,6 +1189,7 @@
       selection.innerHTML=`
         <h3>Jouw verblijf</h3>
         ${stay?`<div class="sd-room"><strong>${escapeHtml(roomText(o.room))}</strong><span>${cup}${escapeHtml(meal)}</span></div>`:''}
+        ${stay&&jakartaOtherStays&&selected!=='2027-01-22'&&o.room!==originalRoom?`<p class="sd-room-note" style="font-size:12px;line-height:1.4;margin:5px 0 0">De kamerfoto’s zijn van het oorspronkelijke kamertype.</p>`:''}
         ${policy.mode==='fixed-options'?'':'<div class="sd-occupancy">'+escapeHtml(occupancy)+'</div>'}
         <div class="sd-week-summary-dates">
           <span>Inchecken<strong>${escapeHtml(dateLabel(selected))}</strong></span>
@@ -1207,6 +1209,8 @@
         const row = cache.get([option.checkin,option.checkout,policy.guests].join('|'));
         const observed = row?.price_checked_at || row?.checked_at;
         const expires = Date.parse(option.checkin+'T00:00:00Z')+86400000;
+        // Do not permanently lock a Jakarta date on an old negative supplier result.
+        if(jakartaOtherStays&&row?.status==='unavailable'&&now-observed>=600000)return {...option,guests:policy.guests,options:[]};
         return observed<=now && now<expires ? row : {...option,guests:policy.guests,options:[]};
       });
       return Array.from(cache.values()).filter(r=>[33,36,41,52,83].includes(Number(deal.id))&&r.status==='available'&&r.checkin>=policy.start&&r.checkout>r.checkin&&r.guests===policy.guests&&Number.isFinite(r.options?.[0]?.price)&&r.options[0].price>0&&Array.isArray(r.options[0].local_fees)&&Number.isFinite(r.price_checked_at||r.checked_at)&&(r.price_checked_at||r.checked_at)<=now&&now-(r.price_checked_at||r.checked_at)<600000)
