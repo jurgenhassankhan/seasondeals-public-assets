@@ -1189,7 +1189,7 @@
       selection.innerHTML=`
         <h3>Jouw verblijf</h3>
         ${stay?`<div class="sd-room"><strong>${escapeHtml(roomText(o.room))}</strong><span>${cup}${escapeHtml(meal)}</span></div>`:''}
-        ${stay&&jakartaOtherStays&&selected!=='2027-01-22'&&o.room!==originalRoom?`<p class="sd-room-note" style="font-size:12px;line-height:1.4;margin:5px 0 0">De kamerfoto’s zijn van het oorspronkelijke kamertype.</p>`:''}
+        ${stay&&jakartaOtherStays&&o.room!==originalRoom?`<p class="sd-room-note" style="font-size:12px;line-height:1.4;margin:5px 0 0">De kamerfoto’s zijn van het oorspronkelijke kamertype.</p>`:''}
         ${policy.mode==='fixed-options'?'':'<div class="sd-occupancy">'+escapeHtml(occupancy)+'</div>'}
         <div class="sd-week-summary-dates">
           <span>Inchecken<strong>${escapeHtml(dateLabel(selected))}</strong></span>
